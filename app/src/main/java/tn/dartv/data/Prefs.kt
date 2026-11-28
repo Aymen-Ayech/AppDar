@@ -55,5 +55,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoResume", false)
         set(v) = sp.edit().putBoolean("autoResume", v).apply()
 
+    /** Heure de la dernière mise à jour complète de la liste. */
+    var lastRefresh: Long
+        get() = sp.getLong("lastRefresh", 0)
+        set(v) = sp.edit().putLong("lastRefresh", v).apply()
+
     fun clearAll() = sp.edit().clear().apply()
 }

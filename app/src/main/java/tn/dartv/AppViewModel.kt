@@ -66,7 +66,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Diagnostic ----------
     var accountInfo by mutableStateOf<AccountInfo?>(null); private set
-    var lastRefreshAt by mutableStateOf<Long?>(null); private set
+    var lastRefreshAt by mutableStateOf(prefs.lastRefresh.takeIf { it > 0 }); private set
     var lastRefreshMs by mutableStateOf<Long?>(null); private set
     var serverPingMs by mutableStateOf<Long?>(null); private set
     var lastZapMs by mutableStateOf<Long?>(null); private set
@@ -172,7 +172,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: Exception) {
                     screen = Screen.Loading
                 }
-                refresh(initial = screen != Screen.Home)
+                val fresh = System.currentTimeMillis() - prefs.lastRefresh < 6 * 3_600_000L
+                if (screen != Screen.Home || !fresh) refresh(initial = screen != Screen.Home)
             }
         } else {
             screen = Screen.Loading
@@ -204,6 +205,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 applyData(c, s)
                 lastRefreshAt = System.currentTimeMillis()
+                prefs.lastRefresh = lastRefreshAt!!
                 lastRefreshMs = lastRefreshAt!! - t0
                 DiagLog.info("Liste mise à jour : ${s.size} chaînes, ${c.size} groupes en ${lastRefreshMs} ms")
                 if (screen == Screen.Loading || screen is Screen.LoadError) {
@@ -320,8 +322,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         DiagLog.info("« $name » démarrée en $ms ms (${ext.uppercase()})")
     }
 
-    fun reportPlaybackError(name: String, ext: String, code: String, final: Boolean) {
-        DiagLog.error("« $name » ${ext.uppercase()} : $code" + if (final) "" else " → essai autre format")
+    fun reportPlaybackError(name: String, ext: String, code: String, next: String?) {
+        DiagLog.error("« $name » ${ext.uppercase()} : $code" + (next?.let { " → $it" } ?: ""))
+    }
+
+    private var tsFailStreak = 0
+
+    /**
+     * Format qui a marché. On garde TS (bien plus rapide) par défaut ; on ne passe en M3U8
+     * pour de bon que si TS échoue sur 3 chaînes d'affilée.
+     */
+    fun onFormatWorked(ext: String, switched: Boolean) {
+        if (ext == "ts") {
+            tsFailStreak = 0
+            prefs.format = "ts"
+        } else if (switched && prefs.format == "ts") {
+            tsFailStreak++
+            if (tsFailStreak >= 3) {
+                prefs.format = "m3u8"
+                DiagLog.info("Le serveur préfère M3U8 : format par défaut changé")
+            }
+        }
     }
     fun closeGroups() { screen = Screen.Home }
 

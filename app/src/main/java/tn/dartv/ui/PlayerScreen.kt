@@ -79,7 +79,11 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
 
     var ext by remember { mutableStateOf(vm.prefs.format) }
     var triedOther by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }      // essais pour la chaîne / le format en cours
+    var wasPlaying by remember { mutableStateOf(false) }  // la chaîne a déjà démarré (coupure en cours de route)
+    var retryKey by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
+    var info by remember { mutableStateOf<String?>(null) }
     var buffering by remember { mutableStateOf(true) }
     var overlay by remember { mutableStateOf(true) }
     var overlayKey by remember { mutableIntStateOf(0) }
@@ -90,8 +94,8 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(XtreamApi.USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(15_000)
         val loadControl = DefaultLoadControl.Builder()
             // Démarrage rapide : on lance la lecture dès ~1,5 s en mémoire.
             .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
@@ -108,10 +112,23 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
         overlayKey++
     }
 
+    fun resetForChannel() {
+        ext = vm.prefs.format
+        triedOther = false
+        attempt = 0
+        wasPlaying = false
+        info = null
+    }
+
     fun zap(delta: Int) {
         index = (index + delta).mod(channels.size)
-        triedOther = false
+        resetForChannel()
         showOverlay()
+    }
+
+    fun retry() {
+        attempt++
+        retryKey++
     }
 
     DisposableEffect(player) {
@@ -120,7 +137,10 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
                 buffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
                 if (playbackState == Player.STATE_READY) {
                     error = null
-                    vm.prefs.format = ext
+                    info = null
+                    attempt = 0
+                    wasPlaying = true
+                    vm.onFormatWorked(ext, switched = triedOther)
                     if (startedAt > 0) {
                         vm.reportZap(channels[index].name, ext, System.currentTimeMillis() - startedAt)
                         startedAt = 0
@@ -129,14 +149,34 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
             }
 
             override fun onPlayerError(e: PlaybackException) {
-                vm.reportPlaybackError(channels[index].name, ext, e.errorCodeName, final = triedOther)
-                if (!triedOther) {
-                    // Certains serveurs ne servent que le .ts ou que le .m3u8 : on essaie l'autre.
-                    triedOther = true
-                    ext = if (ext == "ts") "m3u8" else "ts"
-                } else {
-                    error = "Chaîne indisponible pour le moment.\n↑ / ↓ pour changer de chaîne, OK pour réessayer."
-                    buffering = false
+                val name = channels[index].name
+                when {
+                    // Coupure pendant la lecture : on se reconnecte tout seul.
+                    wasPlaying && attempt < 5 -> {
+                        vm.reportPlaybackError(name, ext, e.errorCodeName, "reconnexion")
+                        info = "Reconnexion…"
+                        retry()
+                    }
+                    // Au démarrage : le serveur (1 connexion max) n'a peut-être pas encore libéré
+                    // la chaîne précédente → on réessaie le même format avant d'en changer.
+                    !wasPlaying && attempt < 2 -> {
+                        vm.reportPlaybackError(name, ext, e.errorCodeName, "nouvel essai")
+                        retry()
+                    }
+                    !wasPlaying && !triedOther -> {
+                        vm.reportPlaybackError(name, ext, e.errorCodeName, "essai autre format")
+                        triedOther = true
+                        attempt = 0
+                        ext = if (ext == "ts") "m3u8" else "ts"
+                    }
+                    else -> {
+                        vm.reportPlaybackError(name, ext, e.errorCodeName, null)
+                        info = null
+                        buffering = false
+                        error = "Chaîne indisponible pour le moment." +
+                            (if (vm.accountInfo?.maxConnections == 1) "\nVotre abonnement n'autorise qu'une connexion : vérifiez que TiviMate est fermé." else "") +
+                            "\n↑ / ↓ pour changer de chaîne, OK pour réessayer."
+                    }
                 }
             }
         }
@@ -147,10 +187,32 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
         }
     }
 
-    // (Re)lance la lecture quand la chaîne ou le format change.
-    LaunchedEffect(channel.id, ext) {
+    // Quand on quitte DarTV (bouton Accueil), on coupe le flux pour libérer la connexion IPTV ;
+    // on le relance au retour.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> player.stop()
+                androidx.lifecycle.Lifecycle.Event.ON_START -> if (player.playbackState == Player.STATE_IDLE) {
+                    attempt = 0
+                    retryKey++
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // (Re)lance la lecture quand la chaîne, le format ou un nouvel essai le demande.
+    LaunchedEffect(channel.id, ext, retryKey) {
         error = null
         buffering = true
+        if (attempt > 0) {
+            player.stop() // libère la connexion avant de réessayer
+            delay(listOf(1_500L, 3_000L, 5_000L, 8_000L, 10_000L)[(attempt - 1).coerceAtMost(4)])
+        }
         val item = MediaItem.Builder()
             .setUri(vm.streamUrl(channel, ext))
             .apply { if (ext == "m3u8") setMimeType(MimeTypes.APPLICATION_M3U8) }
@@ -195,9 +257,9 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
                     Key.DirectionDown, Key.ChannelDown -> { zap(1); true }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                         if (error != null) {
-                            triedOther = false
+                            resetForChannel()
                             error = null
-                            player.prepare()
+                            retryKey++
                         }
                         if (overlay) overlay = false else showOverlay()
                         true
@@ -233,6 +295,19 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
             androidx.compose.material3.CircularProgressIndicator(
                 color = Accent,
                 modifier = Modifier.align(Alignment.Center).size(56.dp),
+            )
+        }
+
+        info?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 40.dp)
+                    .background(Color(0xCC000000), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
             )
         }
 
