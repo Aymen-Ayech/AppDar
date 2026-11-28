@@ -31,6 +31,7 @@ sealed interface Screen {
     data object Home : Screen
     data object Groups : Screen
     data object Diagnostic : Screen
+    data object SystemCheck : Screen
     data class Player(val channels: List<Channel>, val index: Int) : Screen
 }
 
@@ -332,7 +333,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var remoteUrl by mutableStateOf<String?>(null)
 
     fun goToTab(t: Tab) {
-        if (screen is Screen.Player || screen == Screen.Groups || screen == Screen.Diagnostic) {
+        if (screen is Screen.Player || screen == Screen.Groups || screen == Screen.Diagnostic || screen == Screen.SystemCheck) {
             nowPlaying = null
             screen = Screen.Home
         }
@@ -378,6 +379,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openGroups() { screen = Screen.Groups }
     fun openDiagnostic() { screen = Screen.Diagnostic }
+    fun openSystemCheck() { screen = Screen.SystemCheck }
     fun closeDiagnostic() { screen = Screen.Home }
 
     fun toggleAutoResume() {

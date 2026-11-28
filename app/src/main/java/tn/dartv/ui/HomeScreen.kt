@@ -491,6 +491,7 @@ private fun SettingsPane(vm: AppViewModel) {
         }
         item { SettingTile("↻", "Actualiser", if (vm.refreshing) "Mise à jour…" else "Recharger la liste") { vm.refresh() } }
         item { SettingTile("ⓘ", "Diagnostic", "Infos et erreurs") { vm.openDiagnostic() } }
+        item { SettingTile("🔧", "Mode développeur", "Pourquoi il ne s'active pas ?") { vm.openSystemCheck() } }
         item { SettingTile("⇄", "Changer de compte", "Se déconnecter") { vm.logout() } }
     }
 }

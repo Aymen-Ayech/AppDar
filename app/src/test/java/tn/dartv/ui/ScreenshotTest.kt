@@ -117,6 +117,13 @@ class ScreenshotTest {
         rule.onRoot().captureRoboImage("../captures/7-guide.png")
     }
 
+    @Test fun modeDeveloppeur() {
+        val vm = sampleVm()
+        vm.openSystemCheck()
+        rule.setContent { DarTvApp(vm) }
+        rule.onRoot().captureRoboImage("../captures/9-mode-developpeur.png")
+    }
+
     @Test fun diagnostic() {
         val vm = sampleVm()
         tn.dartv.data.DiagLog.info("Liste mise à jour : 46 chaînes, 12 groupes en 2140 ms")

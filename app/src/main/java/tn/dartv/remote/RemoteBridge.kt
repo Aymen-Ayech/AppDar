@@ -70,6 +70,12 @@ class RemoteBridge(private val activity: Activity, private val vm: AppViewModel)
                 onMain { vm.toggleFavorite(id) }
                 RemoteServer.Response.json("{\"ok\":true}")
             }
+            "/api/system" -> RemoteServer.Response.json(onMain {
+                val r = tn.dartv.data.SystemCheck.run(activity)
+                JSONObject().put("verdict", r.verdict).put("items", JSONArray().apply {
+                    r.items.forEach { put(JSONObject().put("label", it.label).put("value", it.value).put("problem", it.problem)) }
+                })
+            }.toString())
             "/api/screenshot" -> screenshot()?.let { RemoteServer.Response.png(it) }
                 ?: RemoteServer.Response.error(500, "Capture impossible")
             else -> RemoteServer.Response.error(404, "Route inconnue")
@@ -166,6 +172,7 @@ class RemoteBridge(private val activity: Activity, private val vm: AppViewModel)
              "routes":{
               "GET /api/state":"état de l'appli, chaîne en cours, compte, derniers évènements",
               "GET /api/screenshot":"capture PNG de l'interface",
+              "GET /api/system":"bilan mode développeur / restrictions de la box",
               "POST /api/key?k=up|down|left|right|ok|back|chup|chdown|menu":"appuyer sur une touche",
               "POST /api/tab?name=HOME|INFO|SPORT|FILMS|MORE|GUIDE|SETTINGS":"changer d'onglet",
               "GET /api/search?q=texte":"chercher une chaîne",

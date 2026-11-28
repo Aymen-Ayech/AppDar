@@ -83,6 +83,10 @@
     <h2>Favoris</h2>
     <div class="list" id="favs"><p class="muted">…</p></div>
 
+    <h2>Mode développeur de la box</h2>
+    <div class="row"><button id="sys">🔧 Pourquoi il ne s'active pas ?</button></div>
+    <div class="card" id="sysout" style="display:none;margin-top:10px"></div>
+
     <h2>Écran de la télé</h2>
     <div class="row"><button id="snap">📷 Voir l'écran DarTV</button></div>
     <img id="shot" alt="Capture de l'écran DarTV">
@@ -149,6 +153,13 @@ document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => api('/a
 $('snap').onclick = async () => {
   const blob = await api('/api/screenshot');
   $('shot').src = URL.createObjectURL(blob); $('shot').style.display = 'block';
+};
+
+$('sys').onclick = async () => {
+  const r = await api('/api/system');
+  $('sysout').style.display = 'block';
+  $('sysout').innerHTML = `<b>${esc(r.verdict)}</b><br><br>` + r.items.map((i) =>
+    `<div style="display:flex;gap:10px"><span class="muted" style="flex:0 0 46%">${esc(i.label)}</span><span class="${i.problem ? 'err' : ''}">${esc(i.value)}</span></div>`).join('');
 };
 
 async function loadFavs() { channelList($('favs'), await api('/api/favorites'), 'Aucun favori.'); }
