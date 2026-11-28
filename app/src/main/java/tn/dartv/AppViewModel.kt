@@ -325,6 +325,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Navigation ----------
 
+    // ---------- Télécommande web ----------
+    /** Chaîne en cours de lecture (pour la télécommande), null hors lecture. */
+    var nowPlaying by mutableStateOf<Channel?>(null)
+    /** Adresse de la télécommande web (ex. http://192.168.1.20:8080), null si inactive. */
+    var remoteUrl by mutableStateOf<String?>(null)
+
+    fun goToTab(t: Tab) {
+        if (screen is Screen.Player || screen == Screen.Groups || screen == Screen.Diagnostic) {
+            nowPlaying = null
+            screen = Screen.Home
+        }
+        selectedTab = t
+    }
+
+    fun playChannel(id: Int): Boolean {
+        val ch = channelsById[id] ?: return false
+        val list = channelsByCat[ch.categoryId].orEmpty()
+        val i = list.indexOfFirst { it.id == id }
+        if (i < 0) return false
+        play(list, i, ch.categoryId)
+        return true
+    }
+
+    fun groupLabel(categoryId: String): String =
+        categories.firstOrNull { it.id == categoryId }?.let { GroupRules.prettyName(it.name) } ?: ""
+
+    /** Recherche dans toutes les chaînes ; groupes affichés d'abord. */
+    fun searchAll(normalizedQuery: String, limit: Int): List<Channel> {
+        val hits = channelsById.values.filter { ch ->
+            synchronized(searchKeys) { searchKeys.getOrPut(ch.id) { normalize(ch.name) } }.contains(normalizedQuery)
+        }
+        return hits.sortedWith(compareBy({ it.categoryId in hidden }, { it.name.length }, { it.name })).take(limit)
+    }
+
     fun play(channels: List<Channel>, index: Int, shelfKey: String? = null) {
         if (channels.isEmpty()) return
         lastShelf = shelfKey
@@ -337,6 +371,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closePlayer(lastChannelId: Int) {
+        nowPlaying = null
         lastPlayed = lastChannelId
         screen = Screen.Home
     }

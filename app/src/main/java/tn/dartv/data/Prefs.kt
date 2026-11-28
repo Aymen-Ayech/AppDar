@@ -60,5 +60,10 @@ class Prefs(context: Context) {
         get() = sp.getLong("lastRefresh", 0)
         set(v) = sp.edit().putLong("lastRefresh", v).apply()
 
+    /** Code à 4 chiffres de la télécommande web (créé au premier usage). */
+    val remotePin: String
+        get() = sp.getString("remotePin", null) ?: (1000 + java.security.SecureRandom().nextInt(9000)).toString()
+            .also { sp.edit().putString("remotePin", it).apply() }
+
     fun clearAll() = sp.edit().clear().apply()
 }

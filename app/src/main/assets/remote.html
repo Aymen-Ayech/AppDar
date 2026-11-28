@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b111c">
+<title>DarTV Télécommande</title>
+<style>
+  :root { --bg:#0b111c; --card:#151d2b; --card2:#1d2738; --text:#eef1f6; --muted:#8d97a8; --accent:#e63946; --gold:#ffc94d; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:520px; margin:0 auto; padding:16px 16px 40px; }
+  h1 { font-size:22px; margin:4px 0 14px; display:flex; align-items:center; gap:10px; }
+  h1 span { color:var(--accent); }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:22px 0 8px; }
+  .card { background:var(--card); border-radius:18px; padding:14px 16px; }
+  .now b { display:block; font-size:19px; }
+  .now small { color:var(--muted); }
+  input { width:100%; padding:14px 16px; border-radius:14px; border:1px solid #2a3547; background:var(--card2); color:var(--text); font-size:16px; outline:none; }
+  input:focus { border-color:#fff; }
+  .list { margin-top:8px; display:flex; flex-direction:column; gap:6px; }
+  .item { display:flex; align-items:center; gap:12px; background:var(--card); border-radius:14px; padding:8px 10px; }
+  .item img, .item .ph { width:54px; height:32px; object-fit:contain; border-radius:6px; background:#ffffff10; flex:none; }
+  .item .t { flex:1; min-width:0; }
+  .item .t b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
+  .item .t small { color:var(--muted); }
+  .star { background:none; border:0; color:var(--muted); font-size:22px; padding:6px; }
+  .star.on { color:var(--gold); }
+  .pad { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin:6px auto 0; max-width:300px; }
+  button.k { height:66px; border-radius:18px; border:0; background:var(--card2); color:var(--text); font-size:24px; }
+  button.k:active { background:#2c3a52; transform:scale(.97); }
+  button.ok { background:var(--accent); font-size:18px; font-weight:700; }
+  .row { display:flex; gap:10px; margin-top:10px; }
+  .row button { flex:1; height:50px; border-radius:14px; border:0; background:var(--card2); color:var(--text); font-size:15px; }
+  .tabs { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; }
+  .tabs button { flex:none; padding:10px 14px; border-radius:999px; border:0; background:var(--card2); color:var(--text); font-size:14px; }
+  .muted { color:var(--muted); font-size:14px; }
+  .err { color:#ff8a8a; }
+  #shot { width:100%; border-radius:12px; margin-top:10px; display:none; }
+  .pin { text-align:center; margin-top:18vh; }
+  .pin input { text-align:center; font-size:30px; letter-spacing:.4em; max-width:220px; }
+  .pin button { margin-top:14px; padding:14px 30px; border-radius:14px; border:0; background:var(--accent); color:#fff; font-size:17px; font-weight:600; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <section id="login" class="pin hidden">
+    <h1 style="justify-content:center"><b><span>Dar</span>TV</b></h1>
+    <p class="muted">Entrez le code affiché sur la télé<br>(Réglages → Télécommande téléphone)</p>
+    <input id="pin" inputmode="numeric" maxlength="4" autocomplete="one-time-code">
+    <div><button id="go">Valider</button></div>
+    <p id="pinerr" class="err"></p>
+  </section>
+
+  <section id="app" class="hidden">
+    <h1><b><span>Dar</span>TV</b><small class="muted" id="ver"></small></h1>
+    <div class="card now" id="now"><small>Connexion…</small></div>
+
+    <h2>Chercher une chaîne</h2>
+    <input id="q" type="search" placeholder="beIN, Wataniya, BFM…" autocomplete="off">
+    <div class="list" id="results"></div>
+
+    <h2>Télécommande</h2>
+    <div class="pad">
+      <span></span><button class="k" data-k="up">▲</button><span></span>
+      <button class="k" data-k="left">◀</button><button class="k ok" data-k="ok">OK</button><button class="k" data-k="right">▶</button>
+      <span></span><button class="k" data-k="down">▼</button><span></span>
+    </div>
+    <div class="row">
+      <button data-k="back">↩ Retour</button>
+      <button data-k="chdown">Ch −</button>
+      <button data-k="chup">Ch +</button>
+    </div>
+
+    <h2>Aller à</h2>
+    <div class="tabs">
+      <button data-tab="HOME">Accueil</button><button data-tab="GUIDE">Guide TV</button>
+      <button data-tab="SPORT">Sport</button><button data-tab="INFO">Info</button>
+      <button data-tab="FILMS">Films</button><button data-tab="SETTINGS">Réglages</button>
+    </div>
+
+    <h2>Favoris</h2>
+    <div class="list" id="favs"><p class="muted">…</p></div>
+
+    <h2>Écran de la télé</h2>
+    <div class="row"><button id="snap">📷 Voir l'écran DarTV</button></div>
+    <img id="shot" alt="Capture de l'écran DarTV">
+    <p class="muted">La vidéo apparaît en noir sur la capture : seule l'interface est capturée.</p>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let pin = '';
+try { pin = localStorage.getItem('dartvPin') || ''; } catch (e) {}
+
+async function api(path, method = 'GET') {
+  const r = await fetch(path, { method, headers: { 'X-Pin': pin } });
+  if (r.status === 401) { showLogin('Code incorrect'); throw new Error('401'); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+  return r.headers.get('content-type')?.includes('json') ? r.json() : r.blob();
+}
+
+function showLogin(msg) {
+  $('app').classList.add('hidden'); $('login').classList.remove('hidden');
+  $('pinerr').textContent = msg || ''; $('pin').value = ''; $('pin').focus();
+}
+async function tryPin() {
+  pin = $('pin').value.trim();
+  try { await api('/api/state'); try { localStorage.setItem('dartvPin', pin); } catch (e) {} start(); }
+  catch (e) { if (e.message !== '401') $('pinerr').textContent = 'DarTV ne répond pas : est-il ouvert sur la télé ?'; }
+}
+$('go').onclick = tryPin;
+$('pin').addEventListener('keyup', (e) => { if ($('pin').value.length === 4 || e.key === 'Enter') tryPin(); });
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c])); }
+
+function channelList(el, list, empty) {
+  if (!list.length) { el.innerHTML = `<p class="muted">${empty}</p>`; return; }
+  el.innerHTML = list.map((c) => `
+    <div class="item" data-id="${c.id}">
+      ${c.icon ? `<img src="${esc(c.icon)}" loading="lazy" onerror="this.style.visibility='hidden'">` : '<div class="ph"></div>'}
+      <div class="t"><b>${esc(c.name)}</b><small>${esc(c.group || '')}</small></div>
+      <button class="star ${c.favorite ? 'on' : ''}" data-fav="${c.id}">★</button>
+    </div>`).join('');
+}
+function onListClick(e) {
+  const fav = e.target.closest('[data-fav]');
+  if (fav) { api('/api/favorite?id=' + fav.dataset.fav, 'POST').then(() => { fav.classList.toggle('on'); loadFavs(); }); return; }
+  const item = e.target.closest('.item');
+  if (item) api('/api/play?id=' + item.dataset.id, 'POST').then(refresh);
+}
+$('results').onclick = onListClick; $('favs').onclick = onListClick;
+
+let timer;
+$('q').addEventListener('input', () => {
+  clearTimeout(timer);
+  const q = $('q').value.trim();
+  if (q.length < 2) { $('results').innerHTML = ''; return; }
+  timer = setTimeout(async () => channelList($('results'), await api('/api/search?q=' + encodeURIComponent(q)), 'Aucune chaîne trouvée'), 300);
+});
+
+document.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => {
+  navigator.vibrate?.(15);
+  api('/api/key?k=' + b.dataset.k, 'POST').then(() => setTimeout(refresh, 400));
+});
+document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => api('/api/tab?name=' + b.dataset.tab, 'POST'));
+
+$('snap').onclick = async () => {
+  const blob = await api('/api/screenshot');
+  $('shot').src = URL.createObjectURL(blob); $('shot').style.display = 'block';
+};
+
+async function loadFavs() { channelList($('favs'), await api('/api/favorites'), 'Aucun favori.'); }
+
+async function refresh() {
+  try {
+    const s = await api('/api/state');
+    $('ver').textContent = 'v' + s.version;
+    $('now').innerHTML = s.playing
+      ? `<small>En lecture</small><b>${esc(s.playing.name)}</b><small>${esc(s.playing.group || '')}</small>`
+      : `<small>Sur la télé</small><b>${{ Home:'Accueil', Player:'Lecture', Groups:'Gérer les groupes', Diagnostic:'Diagnostic', Login:'Connexion', Loading:'Chargement…' }[s.screen] || s.screen}</b>
+         <small>${s.channels} chaînes</small>`;
+  } catch (e) {
+    if (e.message !== '401') $('now').innerHTML = '<small class="err">DarTV ne répond pas : est-il ouvert sur la télé ?</small>';
+  }
+}
+
+function start() {
+  $('login').classList.add('hidden'); $('app').classList.remove('hidden');
+  refresh(); loadFavs(); setInterval(refresh, 4000);
+}
+
+if (pin) api('/api/state').then(start).catch(() => {}); else showLogin();
+</script>
+</body>
+</html>

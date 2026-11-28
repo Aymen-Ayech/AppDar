@@ -446,27 +446,27 @@ private fun ChannelArt(channel: Channel, big: Boolean) {
 
 @Composable
 private fun SettingsPane(vm: AppViewModel) {
-    Column(Modifier.fillMaxSize().padding(horizontal = SidePad, vertical = 32.dp)) {
-        Text("Réglages", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        Text(
-            "${vm.channelCount} chaînes · ${vm.visibleCategories.size} groupes affichés · " +
-                "${vm.hiddenCategories.size} masqués (dans l'onglet Plus)",
-            fontSize = 15.sp,
-            color = Color.Gray,
-        )
-        Spacer(Modifier.height(32.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            SettingTile("☰", "Gérer les groupes", "Afficher ou masquer") { vm.openGroups() }
-            SettingTile("↻", "Actualiser", if (vm.refreshing) "Mise à jour…" else "Recharger la liste") { vm.refresh() }
-            SettingTile("⇄", "Changer de compte", "Se déconnecter") { vm.logout() }
-        }
-        Spacer(Modifier.height(24.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            SettingTile("▶", "Dernière chaîne au démarrage", if (vm.autoResume) "Activé" else "Désactivé") {
-                vm.toggleAutoResume()
+    val upd = vm.updateAvailable
+    // Grille de tuiles qui défile verticalement (focus à la télécommande).
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = SidePad, end = SidePad, top = 24.dp, bottom = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(22.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+    ) {
+        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(3) }) {
+            Column {
+                Text("Réglages", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(
+                    "${vm.channelCount} chaînes · ${vm.visibleCategories.size} groupes affichés · " +
+                        "${vm.hiddenCategories.size} masqués (dans l'onglet Plus)",
+                    fontSize = 15.sp,
+                    color = Color.Gray,
+                )
             }
-            SettingTile("ⓘ", "Diagnostic", "Infos et erreurs") { vm.openDiagnostic() }
-            val upd = vm.updateAvailable
+        }
+        item {
             SettingTile(
                 "⬇",
                 if (upd != null) "Installer la ${upd.name}" else "Mise à jour",
@@ -476,6 +476,22 @@ private fun SettingsPane(vm: AppViewModel) {
                 highlight = upd != null,
             ) { vm.startUpdate() }
         }
+        item {
+            SettingTile(
+                "📱",
+                "Télécommande téléphone",
+                vm.remoteUrl?.let { "${it.removePrefix("http://")}  ·  code ${vm.prefs.remotePin}" } ?: "Inactive (pas de Wi-Fi ?)",
+            ) { }
+        }
+        item { SettingTile("☰", "Gérer les groupes", "Afficher ou masquer") { vm.openGroups() } }
+        item {
+            SettingTile("▶", "Reprise au démarrage", if (vm.autoResume) "Activée : ouvre la dernière chaîne" else "Désactivée") {
+                vm.toggleAutoResume()
+            }
+        }
+        item { SettingTile("↻", "Actualiser", if (vm.refreshing) "Mise à jour…" else "Recharger la liste") { vm.refresh() } }
+        item { SettingTile("ⓘ", "Diagnostic", "Infos et erreurs") { vm.openDiagnostic() } }
+        item { SettingTile("⇄", "Changer de compte", "Se déconnecter") { vm.logout() } }
     }
 }
 
@@ -489,7 +505,7 @@ private fun SettingTile(
 ) {
     Card(
         onClick = onClick,
-        modifier = Modifier.size(width = 250.dp, height = 150.dp),
+        modifier = Modifier.fillMaxWidth().height(130.dp),
         shape = CardDefaults.shape(RoundedCornerShape(18.dp)),
         scale = CardDefaults.scale(focusedScale = 1.06f),
         border = CardDefaults.border(

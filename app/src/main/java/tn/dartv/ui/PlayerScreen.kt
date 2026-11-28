@@ -221,6 +221,7 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
         startedAt = System.currentTimeMillis()
         player.prepare()
         vm.prefs.lastChannel = channel.id
+        vm.nowPlaying = channel
         vm.markWatched(channel.id)
     }
 

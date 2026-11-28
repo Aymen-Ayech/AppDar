@@ -88,6 +88,7 @@ fun DiagnosticScreen(vm: AppViewModel) {
                     "Box" to "${Build.MANUFACTURER} ${Build.MODEL}",
                     "Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
                     "Réseau" to network,
+                    "Télécommande" to (vm.remoteUrl?.removePrefix("http://") ?: "inactive"),
                 ),
                 Modifier.weight(1f),
             )
