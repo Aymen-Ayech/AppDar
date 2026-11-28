@@ -84,6 +84,7 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
     var overlay by remember { mutableStateOf(true) }
     var overlayKey by remember { mutableIntStateOf(0) }
     var epg by remember { mutableStateOf<List<EpgEntry>>(emptyList()) }
+    var startedAt by remember { mutableStateOf(0L) }
 
     val player = remember {
         val http = DefaultHttpDataSource.Factory()
@@ -120,10 +121,15 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
                 if (playbackState == Player.STATE_READY) {
                     error = null
                     vm.prefs.format = ext
+                    if (startedAt > 0) {
+                        vm.reportZap(channels[index].name, ext, System.currentTimeMillis() - startedAt)
+                        startedAt = 0
+                    }
                 }
             }
 
             override fun onPlayerError(e: PlaybackException) {
+                vm.reportPlaybackError(channels[index].name, ext, e.errorCodeName, final = triedOther)
                 if (!triedOther) {
                     // Certains serveurs ne servent que le .ts ou que le .m3u8 : on essaie l'autre.
                     triedOther = true
@@ -150,6 +156,7 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
             .apply { if (ext == "m3u8") setMimeType(MimeTypes.APPLICATION_M3U8) }
             .build()
         player.setMediaItem(item)
+        startedAt = System.currentTimeMillis()
         player.prepare()
         vm.prefs.lastChannel = channel.id
         vm.markWatched(channel.id)

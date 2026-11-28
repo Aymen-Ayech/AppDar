@@ -455,6 +455,13 @@ private fun SettingsPane(vm: AppViewModel) {
             SettingTile("↻", "Actualiser", if (vm.refreshing) "Mise à jour…" else "Recharger la liste") { vm.refresh() }
             SettingTile("⇄", "Changer de compte", "Se déconnecter") { vm.logout() }
         }
+        Spacer(Modifier.height(24.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            SettingTile("▶", "Dernière chaîne au démarrage", if (vm.autoResume) "Activé" else "Désactivé") {
+                vm.toggleAutoResume()
+            }
+            SettingTile("ⓘ", "Diagnostic", "Infos et erreurs") { vm.openDiagnostic() }
+        }
     }
 }
 

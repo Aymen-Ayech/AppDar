@@ -50,5 +50,10 @@ class Prefs(context: Context) {
         get() = sp.getString("format", "ts")!!
         set(v) = sp.edit().putString("format", v).apply()
 
+    /** Ouvrir directement la dernière chaîne au démarrage. */
+    var autoResume: Boolean
+        get() = sp.getBoolean("autoResume", false)
+        set(v) = sp.edit().putBoolean("autoResume", v).apply()
+
     fun clearAll() = sp.edit().clear().apply()
 }

@@ -27,6 +27,15 @@ data class Channel(
     val categoryId: String,
 )
 
+/** Infos du compte renvoyées par le serveur (pour l'écran Diagnostic). */
+data class AccountInfo(
+    val status: String,
+    val expiresAt: Long?,
+    val maxConnections: Int?,
+    val activeConnections: Int?,
+    val trial: Boolean,
+)
+
 data class EpgEntry(val title: String, val start: Long, val end: Long)
 
 class XtreamException(message: String) : Exception(message)
@@ -69,7 +78,7 @@ class XtreamApi(private val account: Account) {
     }
 
     /** Vérifie les identifiants ; lève une XtreamException lisible sinon. */
-    fun login() {
+    fun login(): AccountInfo {
         val json = try {
             JSONObject(fetch(apiUrl(null)))
         } catch (e: XtreamException) {
@@ -81,7 +90,17 @@ class XtreamApi(private val account: Account) {
         if (info.optInt("auth", 0) != 1) throw XtreamException("Identifiants incorrects")
         val status = info.optString("status", "Active")
         if (!status.equals("Active", ignoreCase = true)) throw XtreamException("Compte : $status")
+        return AccountInfo(
+            status = status,
+            expiresAt = info.optString("exp_date").toLongOrNull()?.times(1000),
+            maxConnections = info.optString("max_connections").toIntOrNull(),
+            activeConnections = info.optString("active_cons").toIntOrNull(),
+            trial = info.optString("is_trial") == "1",
+        )
     }
+
+    /** Hôte du serveur seul (jamais les identifiants). */
+    val host: String get() = runCatching { URL(account.base).host }.getOrDefault(account.base)
 
     fun categoriesJson(): String = fetch(apiUrl("get_live_categories"))
 

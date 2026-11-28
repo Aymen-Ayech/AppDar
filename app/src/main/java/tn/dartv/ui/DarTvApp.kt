@@ -54,6 +54,7 @@ fun DarTvApp(vm: AppViewModel) {
                 is Screen.LoadError -> ErrorScreen(s.message, onRetry = { vm.refresh(initial = true) }, onLogout = vm::logout)
                 Screen.Home -> HomeScreen(vm)
                 Screen.Groups -> GroupsScreen(vm)
+                Screen.Diagnostic -> DiagnosticScreen(vm)
                 is Screen.Player -> PlayerScreen(vm, s)
             }
         }

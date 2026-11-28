@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tn.dartv.data.Account
+import tn.dartv.data.AccountInfo
+import tn.dartv.data.DiagLog
 import tn.dartv.data.Category
 import tn.dartv.data.Channel
 import tn.dartv.data.EpgEntry
@@ -24,6 +26,7 @@ sealed interface Screen {
     data class LoadError(val message: String) : Screen
     data object Home : Screen
     data object Groups : Screen
+    data object Diagnostic : Screen
     data class Player(val channels: List<Channel>, val index: Int) : Screen
 }
 
@@ -60,6 +63,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Chaîne et rangée à re-sélectionner en revenant du lecteur. */
     var lastPlayed by mutableStateOf<Int?>(null); private set
     var lastShelf by mutableStateOf<String?>(null); private set
+
+    // ---------- Diagnostic ----------
+    var accountInfo by mutableStateOf<AccountInfo?>(null); private set
+    var lastRefreshAt by mutableStateOf<Long?>(null); private set
+    var lastRefreshMs by mutableStateOf<Long?>(null); private set
+    var serverPingMs by mutableStateOf<Long?>(null); private set
+    var lastZapMs by mutableStateOf<Long?>(null); private set
+    var autoResume by mutableStateOf(prefs.autoResume); private set
+    val serverHost: String get() = api?.host ?: "—"
 
     init {
         prefs.account?.let {
@@ -115,13 +127,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val account = Account(server.trim(), user.trim(), pass.trim())
             val client = XtreamApi(account)
             try {
-                withContext(Dispatchers.IO) { client.login() }
+                accountInfo = withContext(Dispatchers.IO) { client.login() }
+                DiagLog.info("Connexion réussie à ${client.host}")
                 prefs.account = account
                 api = client
                 screen = Screen.Loading
                 refresh(initial = true)
             } catch (e: Exception) {
                 loginError = e.message ?: "Connexion impossible"
+                DiagLog.error("Connexion : ${loginError}")
             } finally {
                 loggingIn = false
             }
@@ -154,6 +168,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     applyData(c, s)
                     screen = Screen.Home
+                    resumeIfWanted()
                 } catch (e: Exception) {
                     screen = Screen.Loading
                 }
@@ -171,7 +186,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshing = true
         if (initial) screen = Screen.Loading
         viewModelScope.launch {
+            val t0 = System.currentTimeMillis()
             try {
+                // Infos du compte (expiration, connexions) : facultatif.
+                runCatching {
+                    val p0 = System.currentTimeMillis()
+                    accountInfo = withContext(Dispatchers.IO) { client.login() }
+                    serverPingMs = System.currentTimeMillis() - p0
+                }.onFailure { DiagLog.error("Compte : ${it.message}") }
                 val (cj, sj) = withContext(Dispatchers.IO) { client.categoriesJson() to client.streamsJson() }
                 val (c, s) = withContext(Dispatchers.Default) {
                     XtreamApi.parseCategories(cj) to XtreamApi.parseChannels(sj)
@@ -181,8 +203,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     streamFile.writeText(sj)
                 }
                 applyData(c, s)
-                if (screen == Screen.Loading || screen is Screen.LoadError) screen = Screen.Home
+                lastRefreshAt = System.currentTimeMillis()
+                lastRefreshMs = lastRefreshAt!! - t0
+                DiagLog.info("Liste mise à jour : ${s.size} chaînes, ${c.size} groupes en ${lastRefreshMs} ms")
+                if (screen == Screen.Loading || screen is Screen.LoadError) {
+                    screen = Screen.Home
+                    resumeIfWanted()
+                }
             } catch (e: Exception) {
+                DiagLog.error("Mise à jour de la liste : ${e.message}")
                 if (initial || screen == Screen.Loading) {
                     screen = Screen.LoadError(e.message ?: "Chargement impossible")
                 }
@@ -251,6 +280,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openGroups() { screen = Screen.Groups }
+    fun openDiagnostic() { screen = Screen.Diagnostic }
+    fun closeDiagnostic() { screen = Screen.Home }
+
+    fun toggleAutoResume() {
+        autoResume = !autoResume
+        prefs.autoResume = autoResume
+    }
+
+    private var resumed = false
+
+    /** Au démarrage : relance la dernière chaîne si l'option est activée (une seule fois). */
+    private fun resumeIfWanted() {
+        if (resumed || !autoResume) return
+        resumed = true
+        val ch = channelsById[prefs.lastChannel] ?: return
+        val list = channelsByCat[ch.categoryId].orEmpty()
+        val i = list.indexOfFirst { it.id == ch.id }
+        if (i >= 0) play(list, i, ch.categoryId)
+    }
+
+    fun pingServer() {
+        val client = api ?: return
+        viewModelScope.launch {
+            val t0 = System.currentTimeMillis()
+            try {
+                accountInfo = withContext(Dispatchers.IO) { client.login() }
+                serverPingMs = System.currentTimeMillis() - t0
+                DiagLog.info("Test serveur OK : $serverPingMs ms")
+            } catch (e: Exception) {
+                serverPingMs = null
+                DiagLog.error("Test serveur : ${e.message}")
+            }
+        }
+    }
+
+    fun reportZap(name: String, ext: String, ms: Long) {
+        lastZapMs = ms
+        DiagLog.info("« $name » démarrée en $ms ms (${ext.uppercase()})")
+    }
+
+    fun reportPlaybackError(name: String, ext: String, code: String, final: Boolean) {
+        DiagLog.error("« $name » ${ext.uppercase()} : $code" + if (final) "" else " → essai autre format")
+    }
     fun closeGroups() { screen = Screen.Home }
 
     // ---------- Lecture ----------

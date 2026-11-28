@@ -92,6 +92,17 @@ class ScreenshotTest {
         rule.onRoot().captureRoboImage("../captures/3-gerer-groupes.png")
     }
 
+    @Test fun diagnostic() {
+        val vm = sampleVm()
+        tn.dartv.data.DiagLog.info("Liste mise à jour : 46 chaînes, 12 groupes en 2140 ms")
+        tn.dartv.data.DiagLog.info("« beIN Sports 1 » démarrée en 1320 ms (TS)")
+        tn.dartv.data.DiagLog.error("« MBC Max » TS : ERROR_CODE_IO_BAD_HTTP_STATUS → essai autre format")
+        tn.dartv.data.DiagLog.info("« MBC Max » démarrée en 2210 ms (M3U8)")
+        vm.openDiagnostic()
+        rule.setContent { DarTvApp(vm) }
+        rule.onRoot().captureRoboImage("../captures/6-diagnostic.png")
+    }
+
     @Test fun lecture() {
         val now = System.currentTimeMillis()
         rule.setContent {
