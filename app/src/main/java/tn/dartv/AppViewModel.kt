@@ -17,6 +17,7 @@ import tn.dartv.data.Channel
 import tn.dartv.data.EpgEntry
 import tn.dartv.data.GroupRules
 import tn.dartv.data.Prefs
+import tn.dartv.data.Updater
 import tn.dartv.data.XtreamApi
 import java.io.File
 
@@ -73,10 +74,62 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var autoResume by mutableStateOf(prefs.autoResume); private set
     val serverHost: String get() = api?.host ?: "—"
 
+    // ---------- Mise à jour ----------
+    private val updater = Updater(app)
+    val installedVersion: String = runCatching { updater.installedName }.getOrDefault("?")
+    var updateAvailable by mutableStateOf<Updater.Remote?>(null); private set
+    var updateProgress by mutableStateOf<Float?>(null); private set
+    var updateMessage by mutableStateOf<String?>(null); private set
+
     init {
         prefs.account?.let {
             api = XtreamApi(it)
             start()
+        }
+        checkUpdate(silent = true)
+    }
+
+    fun checkUpdate(silent: Boolean = false) {
+        viewModelScope.launch {
+            val remote = withContext(Dispatchers.IO) { runCatching { updater.fetchRemote() }.getOrNull() }
+            updateAvailable = remote?.takeIf { it.code > updater.installedCode }
+            if (!silent) {
+                updateMessage = when {
+                    remote == null -> "Impossible de vérifier (Internet ?)"
+                    updateAvailable == null -> "DarTV est à jour"
+                    else -> null
+                }
+            }
+            if (updateAvailable != null) DiagLog.info("Mise à jour disponible : ${remote?.name}")
+        }
+    }
+
+    /** Bouton « Mise à jour » : télécharge puis ouvre l'installeur Android. */
+    fun startUpdate() {
+        if (updateProgress != null) return
+        if (updateAvailable == null) {
+            checkUpdate()
+            return
+        }
+        if (!updater.canInstall()) {
+            updateMessage = "Autorisez DarTV à installer des applis, puis revenez appuyer sur Mise à jour"
+            updater.openInstallPermissionSettings()
+            return
+        }
+        updateProgress = 0f
+        updateMessage = null
+        viewModelScope.launch {
+            try {
+                val apk = withContext(Dispatchers.IO) {
+                    updater.download { p -> viewModelScope.launch { updateProgress = p } }
+                }
+                updateProgress = null
+                updater.install(apk)
+            } catch (e: Exception) {
+                updateProgress = null
+                updateMessage = "Échec : ${e.message}"
+                DiagLog.error("Mise à jour : ${e.message}")
+            }
         }
     }
 

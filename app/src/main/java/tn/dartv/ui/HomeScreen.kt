@@ -198,6 +198,19 @@ private fun TopBar(vm: AppViewModel, tab: Tab, focusFirst: Boolean, focus: Focus
                 }
             }
         }
+        if (vm.updateAvailable != null) {
+            Text(
+                "Mise à jour dispo",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Accent)
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            )
+            Spacer(Modifier.width(16.dp))
+        }
         Clock()
     }
 }
@@ -461,12 +474,27 @@ private fun SettingsPane(vm: AppViewModel) {
                 vm.toggleAutoResume()
             }
             SettingTile("ⓘ", "Diagnostic", "Infos et erreurs") { vm.openDiagnostic() }
+            val upd = vm.updateAvailable
+            SettingTile(
+                "⬇",
+                if (upd != null) "Installer la ${upd.name}" else "Mise à jour",
+                vm.updateProgress?.let { "Téléchargement ${(it * 100).toInt()} %" }
+                    ?: vm.updateMessage
+                    ?: if (upd != null) "Version ${vm.installedVersion} installée" else "Version ${vm.installedVersion} · vérifier",
+                highlight = upd != null,
+            ) { vm.startUpdate() }
         }
     }
 }
 
 @Composable
-private fun SettingTile(icon: String, title: String, subtitle: String, onClick: () -> Unit) {
+private fun SettingTile(
+    icon: String,
+    title: String,
+    subtitle: String,
+    highlight: Boolean = false,
+    onClick: () -> Unit,
+) {
     Card(
         onClick = onClick,
         modifier = Modifier.size(width = 250.dp, height = 150.dp),
@@ -476,15 +504,15 @@ private fun SettingTile(icon: String, title: String, subtitle: String, onClick: 
             focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(18.dp)),
         ),
         colors = CardDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.07f),
-            focusedContainerColor = Color.White.copy(alpha = 0.16f),
+            containerColor = if (highlight) Accent.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.07f),
+            focusedContainerColor = if (highlight) Accent.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.16f),
         ),
     ) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Text(icon, fontSize = 30.sp, color = Color.White)
             Column {
                 Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                Text(subtitle, fontSize = 13.sp, color = Color.Gray)
+                Text(subtitle, fontSize = 13.sp, color = if (highlight) Color.White else Color.Gray, maxLines = 2)
             }
         }
     }

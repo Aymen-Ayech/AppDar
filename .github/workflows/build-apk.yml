@@ -31,22 +31,25 @@ jobs:
             echo "DARTV_KEYSTORE=$RUNNER_TEMP/dartv.jks" >> "$GITHUB_ENV"
           fi
 
+      # Le fichier de clé est le seul secret ; ses mots de passe n'ont pas besoin de l'être.
       - name: Tests et compilation
         env:
-          DARTV_KEYSTORE_PASSWORD: ${{ secrets.DARTV_KEYSTORE_PASSWORD }}
-          DARTV_KEY_ALIAS: ${{ secrets.DARTV_KEY_ALIAS }}
-          DARTV_KEY_PASSWORD: ${{ secrets.DARTV_KEY_PASSWORD }}
+          DARTV_KEYSTORE_PASSWORD: dartv-store
+          DARTV_KEY_ALIAS: dartv
+          DARTV_KEY_PASSWORD: dartv-store
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testReleaseUnitTest --tests 'tn.dartv.data.*' assembleRelease
           cp app/build/outputs/apk/release/app-release.apk DarTV.apk
+          # Lu par le bouton « Mise à jour » de l'appli : "<versionCode> <versionName>"
+          echo "${{ github.run_number }} 1.0.${{ github.run_number }}" > version.txt
 
       - name: Publier (lien de téléchargement fixe)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete dartv-latest --yes --cleanup-tag || true
-          gh release create dartv-latest DarTV.apk \
+          gh release create dartv-latest DarTV.apk version.txt \
             --target "$GITHUB_SHA" \
             --title "DarTV 1.0.${{ github.run_number }}" \
             --notes "Dernière version de DarTV pour Android TV / Google TV."

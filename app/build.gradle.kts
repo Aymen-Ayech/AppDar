@@ -18,6 +18,8 @@ android {
         targetSdk = 35
         versionCode = runNumber
         versionName = "1.0.$runNumber"
+        val repo = System.getenv("GITHUB_REPOSITORY") ?: "Aymen-Ayech/Nutrition-"
+        buildConfigField("String", "UPDATE_BASE", "\"https://github.com/$repo/releases/download/dartv-latest/\"")
     }
 
     signingConfigs {
@@ -45,7 +47,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all { test ->
