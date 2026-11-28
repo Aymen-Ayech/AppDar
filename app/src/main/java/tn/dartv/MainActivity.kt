@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        RemoteHub.activityStopped()
+        RemoteHub.activityStopped(this)
         super.onStop()
     }
 }

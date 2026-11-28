@@ -30,14 +30,21 @@ object RemoteHub {
 
     fun prefs(): Prefs? = appContext?.let { Prefs(it) }
 
-    fun activityStarted(a: MainActivity, model: AppViewModel) {
+    @Synchronized fun activityStarted(a: MainActivity, model: AppViewModel) {
         appContext = a.applicationContext
         activityRef = WeakReference(a)
         vm = model
         ensure()
     }
 
-    fun activityStopped() {
+    /**
+     * N'efface la référence que si c'est bien l'écran actuel qui s'arrête : quand la box
+     * relance DarTV (sortie de veille, appli rouverte), le nouvel écran démarre AVANT que
+     * l'ancien ne s'arrête, et l'ancien effaçait alors le nouveau — la télécommande
+     * croyait DarTV fermée alors qu'elle était affichée.
+     */
+    @Synchronized fun activityStopped(a: MainActivity) {
+        if (activityRef?.get() !== a) return
         activityRef = null
         ensure()
         vm = null
