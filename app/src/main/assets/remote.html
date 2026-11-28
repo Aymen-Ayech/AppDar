@@ -57,6 +57,25 @@
     <h1><b><span>Dar</span>TV</b><small class="muted" id="ver"></small></h1>
     <div class="card now" id="now"><small>Connexion…</small></div>
 
+    <section id="loginbox" class="hidden">
+      <h2>Connexion au compte IPTV</h2>
+      <div class="card">
+        <p class="muted" style="margin-top:0">DarTV attend vos identifiants : saisissez-les ici, pas besoin de la télécommande.</p>
+        <input id="lserver" placeholder="Serveur (ex. http://exemple.com:80)" autocapitalize="off" autocorrect="off" style="margin-bottom:8px">
+        <input id="luser" placeholder="Nom d'utilisateur" autocapitalize="off" autocorrect="off" style="margin-bottom:8px">
+        <input id="lpass" type="password" placeholder="Mot de passe" style="margin-bottom:8px">
+        <div class="row" style="margin-top:4px"><button id="lgo" style="background:var(--accent);color:#fff;font-weight:600">Se connecter sur la télé</button></div>
+        <p id="lmsg" class="muted"></p>
+      </div>
+    </section>
+
+    <h2>Clavier</h2>
+    <div class="card">
+      <p class="muted" style="margin:0 0 8px">Champ actif sur la télé : <b id="ttarget" style="color:var(--text)">aucun</b></p>
+      <input id="kbd" placeholder="Tapez ici, le texte s'écrit sur la télé" autocapitalize="off" autocorrect="off" autocomplete="off">
+      <p class="muted" style="margin:8px 0 0;font-size:13px">Sélectionnez d'abord un champ sur la télé (ex. la recherche du Guide TV), puis tapez.</p>
+    </div>
+
     <h2>Chercher une chaîne</h2>
     <input id="q" type="search" placeholder="beIN, Wataniya, BFM…" autocomplete="off">
     <div class="list" id="results"></div>
@@ -162,12 +181,44 @@ $('sys').onclick = async () => {
     `<div style="display:flex;gap:10px"><span class="muted" style="flex:0 0 46%">${esc(i.label)}</span><span class="${i.problem ? 'err' : ''}">${esc(i.value)}</span></div>`).join('');
 };
 
+// ---- Clavier : chaque frappe remplace le texte du champ actif de DarTV.
+let kbdTimer;
+$('kbd').addEventListener('input', () => {
+  clearTimeout(kbdTimer);
+  kbdTimer = setTimeout(async () => {
+    const r = await api('/api/text?t=' + encodeURIComponent($('kbd').value), 'POST');
+    $('ttarget').textContent = r.target || 'aucun';
+    if (!r.written) $('ttarget').textContent = 'aucun : sélectionnez un champ sur la télé';
+  }, 150);
+});
+$('kbd').addEventListener('focus', async () => {
+  const r = await api('/api/text');
+  $('ttarget').textContent = r.target || 'aucun';
+  if (r.target && !r.secret) $('kbd').value = r.value;
+  if (r.secret) { $('kbd').type = 'password'; $('kbd').value = ''; } else { $('kbd').type = 'text'; }
+});
+
+// ---- Connexion au compte depuis le téléphone.
+$('lgo').onclick = async () => {
+  $('lmsg').textContent = 'Connexion…';
+  try {
+    await api('/api/login?server=' + encodeURIComponent($('lserver').value.trim()) +
+      '&user=' + encodeURIComponent($('luser').value.trim()) +
+      '&pass=' + encodeURIComponent($('lpass').value), 'POST');
+    $('lpass').value = '';
+    $('lmsg').textContent = 'Envoyé ! Regardez la télé.';
+    setTimeout(refresh, 2500);
+  } catch (e) { $('lmsg').textContent = 'Erreur : ' + e.message; }
+};
+
 async function loadFavs() { channelList($('favs'), await api('/api/favorites'), 'Aucun favori.'); }
 
 async function refresh() {
   try {
     const s = await api('/api/state');
     $('ver').textContent = 'v' + s.version;
+    $('loginbox').classList.toggle('hidden', s.loggedIn);
+    if (document.activeElement !== $('kbd')) $('ttarget').textContent = s.textTarget || 'aucun';
     $('now').innerHTML = s.playing
       ? `<small>En lecture</small><b>${esc(s.playing.name)}</b><small>${esc(s.playing.group || '')}</small>`
       : `<small>Sur la télé</small><b>${{ Home:'Accueil', Player:'Lecture', Groups:'Gérer les groupes', Diagnostic:'Diagnostic', Login:'Connexion', Loading:'Chargement…' }[s.screen] || s.screen}</b>

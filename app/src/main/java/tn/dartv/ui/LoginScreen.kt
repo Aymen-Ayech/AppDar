@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import tn.dartv.TextTarget
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -54,6 +56,19 @@ fun LoginScreen(vm: AppViewModel) {
     val next = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
     val fieldMod = Modifier.width(520.dp)
 
+    // Le téléphone (télécommande web) peut écrire dans le champ sélectionné.
+    fun target(label: String, secret: Boolean, get: () -> String, set: (String) -> Unit) =
+        Modifier.onFocusChanged { if (it.isFocused) vm.textTarget = TextTarget(label, secret, get, set) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { vm.textTarget = null } }
+    // Connexion envoyée depuis le téléphone.
+    androidx.compose.runtime.LaunchedEffect(vm.remoteLogin) {
+        vm.remoteLogin?.let { (s0, u0, p0) ->
+            server = s0; user = u0; pass = p0
+            vm.remoteLogin = null
+            vm.login(s0, u0, p0)
+        }
+    }
+
     Column(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
@@ -73,7 +88,7 @@ fun LoginScreen(vm: AppViewModel) {
             singleLine = true, colors = fieldColors,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
             keyboardActions = next,
-            modifier = fieldMod.focusRequester(first),
+            modifier = fieldMod.focusRequester(first).then(target("Serveur", false, { server }, { server = it })),
         )
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
@@ -82,7 +97,7 @@ fun LoginScreen(vm: AppViewModel) {
             singleLine = true, colors = fieldColors,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             keyboardActions = next,
-            modifier = fieldMod,
+            modifier = fieldMod.then(target("Nom d'utilisateur", false, { user }, { user = it })),
         )
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
@@ -92,7 +107,7 @@ fun LoginScreen(vm: AppViewModel) {
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { vm.login(server, user, pass) }),
-            modifier = fieldMod,
+            modifier = fieldMod.then(target("Mot de passe", true, { pass }, { pass = it })),
         )
         Spacer(Modifier.height(24.dp))
         Button(onClick = { vm.login(server, user, pass) }, enabled = !vm.loggingIn) {
@@ -104,7 +119,8 @@ fun LoginScreen(vm: AppViewModel) {
         }
         Spacer(Modifier.height(24.dp))
         Text(
-            "Vos identifiants restent uniquement sur cette box.",
+            "Vos identifiants restent uniquement sur cette box." +
+                (vm.remoteUrl?.let { "\nPlus simple : saisissez-les depuis votre téléphone sur ${it.removePrefix("http://")} (code ${vm.prefs.remotePin})." } ?: ""),
             style = MaterialTheme.typography.bodySmall,
             color = Color.Gray,
         )

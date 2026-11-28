@@ -183,7 +183,10 @@ private fun FilterBar(vm: AppViewModel, count: Int?) {
                 unfocusedPlaceholderColor = Color.Gray,
             ),
             shape = RoundedCornerShape(28.dp),
-            modifier = Modifier.width(300.dp).height(54.dp),
+            modifier = Modifier.width(300.dp).height(54.dp).onFocusChanged {
+                if (it.isFocused) vm.textTarget = tn.dartv.TextTarget("Recherche du Guide TV", false, { vm.guideQuery }, { q -> vm.guideQuery = q })
+                else if (vm.textTarget?.label == "Recherche du Guide TV") vm.textTarget = null
+            },
             textStyle = androidx.compose.ui.text.TextStyle(fontSize = 15.sp),
         )
         Spacer(Modifier.weight(1f))

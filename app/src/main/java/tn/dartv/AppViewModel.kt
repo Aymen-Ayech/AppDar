@@ -46,6 +46,9 @@ enum class Tab(val label: String) {
 const val GROUPS_VISIBLE = "__visible__"
 const val GROUPS_ALL = "__all__"
 
+/** Champ de texte de DarTV actuellement sélectionné, que le téléphone peut remplir. */
+class TextTarget(val label: String, val secret: Boolean, val get: () -> String, val set: (String) -> Unit)
+
 /** Une rangée horizontale de chaînes. */
 data class Shelf(val key: String, val title: String, val channels: List<Channel>)
 
@@ -331,6 +334,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var nowPlaying by mutableStateOf<Channel?>(null)
     /** Adresse de la télécommande web (ex. http://192.168.1.20:8080), null si inactive. */
     var remoteUrl by mutableStateOf<String?>(null)
+
+    /** Identifiants envoyés depuis le téléphone (serveur, utilisateur, mot de passe). */
+    var remoteLogin by mutableStateOf<Triple<String, String, String>?>(null)
+
+    /** Champ texte actif (enregistré quand un champ prend le focus). */
+    var textTarget by mutableStateOf<TextTarget?>(null)
+
+    /** Cible par défaut quand aucun champ n'a le focus : la recherche du Guide TV. */
+    fun currentTextTarget(): TextTarget? = textTarget ?: if (screen == Screen.Home && selectedTab == Tab.GUIDE) {
+        TextTarget("Recherche du Guide TV", false, { guideQuery }, { guideQuery = it })
+    } else null
 
     fun goToTab(t: Tab) {
         if (screen is Screen.Player || screen == Screen.Groups || screen == Screen.Diagnostic || screen == Screen.SystemCheck) {

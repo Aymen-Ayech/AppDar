@@ -42,8 +42,8 @@ class RemoteBridge(private val activity: Activity, private val vm: AppViewModel)
         return (result.get() ?: Result.failure(IllegalStateException("Délai dépassé"))).getOrThrow()
     }
 
-    override fun handle(method: String, path: String, query: Map<String, String>): RemoteServer.Response =
-        when (path) {
+    override fun handle(method: String, path: String, query: Map<String, String>): RemoteServer.Response {
+        return when (path) {
             "/api" -> RemoteServer.Response.json(HELP)
             "/api/state" -> RemoteServer.Response.json(onMain { state() }.toString())
             "/api/key" -> {
@@ -70,6 +70,31 @@ class RemoteBridge(private val activity: Activity, private val vm: AppViewModel)
                 onMain { vm.toggleFavorite(id) }
                 RemoteServer.Response.json("{\"ok\":true}")
             }
+            "/api/text" -> {
+                val t = query["t"]
+                RemoteServer.Response.json(onMain {
+                    val target = vm.currentTextTarget()
+                    if (t != null && target != null) {
+                        target.set(if (query["mode"] == "append") target.get() + t else t)
+                    }
+                    JSONObject()
+                        .put("target", target?.label ?: JSONObject.NULL)
+                        .put("secret", target?.secret ?: false)
+                        .put("value", if (target == null || target.secret) "" else target.get())
+                        .put("written", t != null && target != null)
+                }.toString())
+            }
+            "/api/login" -> {
+                val server = query["server"].orEmpty()
+                val user = query["user"].orEmpty()
+                val pass = query["pass"].orEmpty()
+                if (server.isBlank() || user.isBlank() || pass.isBlank()) return RemoteServer.Response.error(400, "Remplissez les trois champs")
+                val ok = onMain {
+                    if (vm.screen != Screen.Login) false else { vm.remoteLogin = Triple(server, user, pass); true }
+                }
+                if (ok) RemoteServer.Response.json("{\"ok\":true}")
+                else RemoteServer.Response.error(409, "Déjà connecté : utilisez Réglages → Changer de compte d'abord")
+            }
             "/api/system" -> RemoteServer.Response.json(onMain {
                 val r = tn.dartv.data.SystemCheck.run(activity)
                 JSONObject().put("verdict", r.verdict).put("items", JSONArray().apply {
@@ -80,6 +105,7 @@ class RemoteBridge(private val activity: Activity, private val vm: AppViewModel)
                 ?: RemoteServer.Response.error(500, "Capture impossible")
             else -> RemoteServer.Response.error(404, "Route inconnue")
         }
+    }
 
     private fun channelJson(c: Channel) = JSONObject()
         .put("id", c.id)
@@ -119,6 +145,7 @@ class RemoteBridge(private val activity: Activity, private val vm: AppViewModel)
                 }
             })
             .put("loggedIn", s != Screen.Login)
+            .put("textTarget", vm.currentTextTarget()?.label ?: JSONObject.NULL)
     }
 
     private fun key(k: String): Boolean {
@@ -172,6 +199,8 @@ class RemoteBridge(private val activity: Activity, private val vm: AppViewModel)
              "routes":{
               "GET /api/state":"état de l'appli, chaîne en cours, compte, derniers évènements",
               "GET /api/screenshot":"capture PNG de l'interface",
+              "GET|POST /api/text?t=texte&mode=replace|append":"lire/écrire le champ texte actif de DarTV",
+              "POST /api/login?server=…&user=…&pass=…":"se connecter au compte IPTV depuis le téléphone",
               "GET /api/system":"bilan mode développeur / restrictions de la box",
               "POST /api/key?k=up|down|left|right|ok|back|chup|chdown|menu":"appuyer sur une touche",
               "POST /api/tab?name=HOME|INFO|SPORT|FILMS|MORE|GUIDE|SETTINGS":"changer d'onglet",
