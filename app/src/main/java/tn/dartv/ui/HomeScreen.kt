@@ -483,6 +483,16 @@ private fun SettingsPane(vm: AppViewModel) {
                 vm.remoteUrl?.let { "${it.removePrefix("http://")}  ·  code ${vm.prefs.remotePin}" } ?: "Inactive (pas de Wi-Fi ?)",
             ) { }
         }
+        item {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            SettingTile(
+                "🖱",
+                "Contrôle de la box",
+                if (vm.boxControlEnabled) "Activé : pilotez toute la box depuis le téléphone"
+                else "Désactivé · OK pour l'activer (Accessibilité → DarTV)",
+                highlight = !vm.boxControlEnabled,
+            ) { tn.dartv.data.SystemCheck.openAccessibility(ctx) }
+        }
         item { SettingTile("☰", "Gérer les groupes", "Afficher ou masquer") { vm.openGroups() } }
         item {
             SettingTile("▶", "Reprise au démarrage", if (vm.autoResume) "Activée : ouvre la dernière chaîne" else "Désactivée") {

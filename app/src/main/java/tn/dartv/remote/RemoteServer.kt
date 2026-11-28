@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
 
 /**
  * Mini serveur HTTP local (Wi-Fi de la maison uniquement) pour la télécommande web.
- * Toutes les routes /api/… exigent le code à 4 chiffres affiché sur la télé.
+ * Toutes les routes /api/… exigent le code à 6 chiffres affiché sur la télé.
  */
 class RemoteServer(private val api: Api) {
 
@@ -27,6 +27,7 @@ class RemoteServer(private val api: Api) {
         companion object {
             fun json(text: String, code: Int = 200) = Response(code, "application/json; charset=utf-8", text.toByteArray())
             fun png(bytes: ByteArray) = Response(200, "image/png", bytes)
+            fun jpeg(bytes: ByteArray) = Response(200, "image/jpeg", bytes)
             fun error(code: Int, message: String) = json("{\"error\":${quote(message)}}", code)
         }
     }
@@ -35,6 +36,7 @@ class RemoteServer(private val api: Api) {
     private val pool = Executors.newFixedThreadPool(4)
     private var failures = 0
     private var lockedUntil = 0L
+    private var lockouts = 0
 
     var port: Int = 0
         private set
@@ -64,8 +66,15 @@ class RemoteServer(private val api: Api) {
         server = null
     }
 
+    /** Seuls les appareils du réseau local (Wi-Fi de la maison) sont acceptés. */
+    private fun isLocal(socket: Socket): Boolean {
+        val a = socket.inetAddress ?: return false
+        return a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress
+    }
+
     private fun serve(socket: Socket) {
         socket.use { sock ->
+            if (!isLocal(sock)) return
             runCatching {
                 sock.soTimeout = 10_000
                 val input = BufferedInputStream(sock.getInputStream())
@@ -93,13 +102,19 @@ class RemoteServer(private val api: Api) {
                         val now = System.currentTimeMillis()
                         val pin = headers["x-pin"] ?: query["pin"]
                         when {
-                            now < lockedUntil -> write(out, Response.error(429, "Trop d'essais, patientez une minute"))
+                            now < lockedUntil -> write(out, Response.error(429, "Trop d'essais, patientez quelques minutes"))
                             pin != api.pin -> {
-                                if (++failures >= 8) { lockedUntil = now + 60_000; failures = 0 }
+                                if (++failures >= 5) {
+                                    // Blocage croissant : 1 min, 2 min, 4 min… (max 1 h)
+                                    lockouts++
+                                    lockedUntil = now + (60_000L shl (lockouts - 1).coerceAtMost(6))
+                                    failures = 0
+                                }
                                 write(out, Response.error(401, "Code incorrect"))
                             }
                             else -> {
                                 failures = 0
+                                lockouts = 0
                                 write(out, runCatching { api.handle(method, path, query) }
                                     .getOrElse { Response.error(500, it.message ?: "Erreur") })
                             }

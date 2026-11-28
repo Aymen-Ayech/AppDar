@@ -56,7 +56,8 @@ object SystemCheck {
         )
 
         val verdict = when {
-            devEnabled -> "Le mode développeur est DÉJÀ activé : il est juste caché du menu. Appuyez sur « Ouvrir les options développeur »."
+            devEnabled && !adbEnabled -> "Les options développeur sont activées, mais le débogage USB est désactivé. Sur cette box, l'activer fait planter le système : utilisez plutôt « Contrôle de la box » (Réglages DarTV)."
+            devEnabled -> "Le mode développeur et le débogage USB sont activés."
             debugRestricted -> "Une restriction du système interdit le débogage (contrôle parental, Family Link ou appareil géré). C'est ce qui bloque les 7 appuis."
             owners.isNotEmpty() -> "La box est gérée par une application d'entreprise (${owners.joinToString()}) qui peut bloquer le mode développeur."
             !systemUser -> "Vous n'êtes pas sur le profil principal : seul le propriétaire peut activer le mode développeur."
@@ -69,6 +70,7 @@ object SystemCheck {
 
     fun openDeveloperSettings(ctx: Context): Boolean = open(ctx, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
     fun openAbout(ctx: Context): Boolean = open(ctx, Settings.ACTION_DEVICE_INFO_SETTINGS)
+    fun openAccessibility(ctx: Context): Boolean = open(ctx, Settings.ACTION_ACCESSIBILITY_SETTINGS)
 
     private fun open(ctx: Context, action: String): Boolean = runCatching {
         ctx.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

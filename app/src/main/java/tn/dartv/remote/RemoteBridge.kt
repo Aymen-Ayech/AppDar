@@ -1,6 +1,6 @@
 package tn.dartv.remote
 
-import android.app.Activity
+import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Handler
@@ -15,19 +15,30 @@ import tn.dartv.Screen
 import tn.dartv.Tab
 import tn.dartv.data.Channel
 import tn.dartv.data.DiagLog
+import tn.dartv.data.SystemCheck
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-/** Relie la télécommande web à l'appli : lecture de l'état, touches, recherche, lecture, capture. */
-class RemoteBridge(private val activity: Activity, private val vm: AppViewModel) : RemoteServer.Api {
+/**
+ * Relie la télécommande web à l'appli et à la box.
+ * - Routes DarTV (chaînes, favoris, onglets…) : quand DarTV est à l'écran.
+ * - Routes « box » (touches, texte, capture, clic, applis) : partout, si le contrôle
+ *   de la box est activé dans Paramètres → Accessibilité → DarTV.
+ */
+class RemoteBridge(private val ctx: Context) : RemoteServer.Api {
 
     private val main = Handler(Looper.getMainLooper())
 
-    override val pin: String get() = vm.prefs.remotePin
+    override val pin: String get() = RemoteHub.prefs()?.remotePin ?: "------"
 
-    override fun page(): ByteArray = activity.assets.open("remote.html").use { it.readBytes() }
+    override fun page(): ByteArray = ctx.assets.open("remote.html").use { it.readBytes() }
+
+    private fun ok() = RemoteServer.Response.json("{\"ok\":true}")
+    private fun err(code: Int, msg: String) = RemoteServer.Response.error(code, msg)
+    private val needDarTv get() = err(409, "Ouvrez DarTV sur la télé pour cette commande")
+    private val needBox get() = err(409, "Activez « Contrôle de la box » : Paramètres → Accessibilité → DarTV")
 
     /** Exécute sur le thread principal et attend le résultat. */
     private fun <T> onMain(block: () -> T): T {
@@ -43,92 +54,155 @@ class RemoteBridge(private val activity: Activity, private val vm: AppViewModel)
     }
 
     override fun handle(method: String, path: String, query: Map<String, String>): RemoteServer.Response {
+        val vm = RemoteHub.vm
+        val activity = RemoteHub.activity
+        val box = RemoteHub.box
+        val dartvOnScreen = vm != null && activity != null
+
         return when (path) {
             "/api" -> RemoteServer.Response.json(HELP)
-            "/api/state" -> RemoteServer.Response.json(onMain { state() }.toString())
+            "/api/state" -> RemoteServer.Response.json(onMain { state(if (dartvOnScreen) vm else null, box) }.toString())
+
+            // ---------- Touches : dans DarTV si elle est à l'écran, sinon sur toute la box
             "/api/key" -> {
-                val k = query["k"] ?: return RemoteServer.Response.error(400, "Paramètre k manquant")
-                val ok = onMain { key(k) }
-                if (ok) RemoteServer.Response.json("{\"ok\":true}") else RemoteServer.Response.error(400, "Touche inconnue : $k")
+                val k = query["k"] ?: return err(400, "Paramètre k manquant")
+                val systemKey = k in setOf("home", "accueil", "recents", "notifications", "settings")
+                val done = when {
+                    dartvOnScreen && !systemKey -> onMain { dartvKey(activity!!, k) }
+                    box != null -> box.key(k)
+                    else -> return needBox
+                }
+                if (done) ok() else err(400, "Touche sans effet : $k")
             }
-            "/api/tab" -> {
-                val t = Tab.entries.firstOrNull { it.name.equals(query["name"], true) || it.label.equals(query["name"], true) }
-                    ?: return RemoteServer.Response.error(400, "Onglet inconnu")
-                onMain { vm.goToTab(t) }
-                RemoteServer.Response.json("{\"ok\":true}")
-            }
-            "/api/search" -> RemoteServer.Response.json(onMain { search(query["q"].orEmpty()) }.toString())
-            "/api/favorites" -> RemoteServer.Response.json(onMain { channels(vm.favoriteChannels()) }.toString())
-            "/api/recent" -> RemoteServer.Response.json(onMain { channels(vm.recentChannels()) }.toString())
-            "/api/play" -> {
-                val id = query["id"]?.toIntOrNull() ?: return RemoteServer.Response.error(400, "Paramètre id manquant")
-                if (onMain { vm.playChannel(id) }) RemoteServer.Response.json("{\"ok\":true}")
-                else RemoteServer.Response.error(404, "Chaîne introuvable")
-            }
-            "/api/favorite" -> {
-                val id = query["id"]?.toIntOrNull() ?: return RemoteServer.Response.error(400, "Paramètre id manquant")
-                onMain { vm.toggleFavorite(id) }
-                RemoteServer.Response.json("{\"ok\":true}")
-            }
+
+            // ---------- Texte : champ actif de DarTV, sinon champ sélectionné de n'importe quelle appli
             "/api/text" -> {
                 val t = query["t"]
-                RemoteServer.Response.json(onMain {
-                    val target = vm.currentTextTarget()
-                    if (t != null && target != null) {
-                        target.set(if (query["mode"] == "append") target.get() + t else t)
+                val target = if (dartvOnScreen) onMain { vm!!.currentTextTarget() } else null
+                when {
+                    target != null -> RemoteServer.Response.json(onMain {
+                        if (t != null) target.set(if (query["mode"] == "append") target.get() + t else t)
+                        JSONObject().put("target", target.label).put("secret", target.secret)
+                            .put("value", if (target.secret) "" else target.get()).put("written", t != null)
+                    }.toString())
+                    box != null -> {
+                        val written = t != null && box.setText(t)
+                        RemoteServer.Response.json(
+                            JSONObject().put("target", "Champ sélectionné sur la box").put("secret", false)
+                                .put("value", "").put("written", written).toString(),
+                        )
                     }
-                    JSONObject()
-                        .put("target", target?.label ?: JSONObject.NULL)
-                        .put("secret", target?.secret ?: false)
-                        .put("value", if (target == null || target.secret) "" else target.get())
-                        .put("written", t != null && target != null)
-                }.toString())
+                    else -> RemoteServer.Response.json(
+                        JSONObject().put("target", JSONObject.NULL).put("secret", false).put("value", "").put("written", false).toString(),
+                    )
+                }
+            }
+
+            // ---------- Capture : tout l'écran si possible, sinon l'interface DarTV
+            "/api/screenshot" -> {
+                box?.screenshot()?.let { return RemoteServer.Response.jpeg(it) }
+                if (activity != null) dartvScreenshot(activity)?.let { return RemoteServer.Response.png(it) }
+                err(500, "Capture impossible")
+            }
+
+            "/api/system" -> RemoteServer.Response.json(onMain {
+                val r = SystemCheck.run(ctx)
+                JSONObject().put("verdict", r.verdict).put("items", JSONArray().apply {
+                    r.items.forEach { put(JSONObject().put("label", it.label).put("value", it.value).put("problem", it.problem)) }
+                })
+            }.toString())
+
+            // ---------- Contrôle de toute la box
+            "/api/box/screen" -> box?.let { RemoteServer.Response.json(it.screenJson().toString()) } ?: needBox
+            "/api/box/click" -> {
+                val i = query["i"]?.toIntOrNull() ?: return err(400, "Paramètre i manquant")
+                val b = box ?: return needBox
+                if (b.clickIndex(i)) ok() else err(404, "Élément introuvable : relisez l'écran")
+            }
+            "/api/box/tap" -> {
+                val b = box ?: return needBox
+                val (w, h) = b.screenSize()
+                val x = query["x"]?.toIntOrNull() ?: query["fx"]?.toFloatOrNull()?.let { (it * w).toInt() }
+                val y = query["y"]?.toIntOrNull() ?: query["fy"]?.toFloatOrNull()?.let { (it * h).toInt() }
+                if (x == null || y == null) return err(400, "Paramètres x,y ou fx,fy manquants")
+                if (b.tap(x, y)) ok() else err(400, "Clic sans effet")
+            }
+            "/api/box/apps" -> box?.let { RemoteServer.Response.json(it.apps().toString()) } ?: needBox
+            "/api/box/open" -> {
+                val pkg = query["package"] ?: return err(400, "Paramètre package manquant")
+                val b = box ?: return needBox
+                if (b.openApp(pkg)) ok() else err(404, "Appli introuvable")
+            }
+
+            // ---------- Routes propres à DarTV
+            else -> {
+                if (!dartvOnScreen) return needDarTv
+                dartvRoute(path, query, vm!!)
+            }
+        }
+    }
+
+    private fun dartvRoute(path: String, query: Map<String, String>, vm: AppViewModel): RemoteServer.Response =
+        when (path) {
+            "/api/tab" -> {
+                val t = Tab.entries.firstOrNull { it.name.equals(query["name"], true) || it.label.equals(query["name"], true) }
+                if (t == null) err(400, "Onglet inconnu") else { onMain { vm.goToTab(t) }; ok() }
+            }
+            "/api/search" -> RemoteServer.Response.json(onMain { search(vm, query["q"].orEmpty()) }.toString())
+            "/api/favorites" -> RemoteServer.Response.json(onMain { channels(vm, vm.favoriteChannels()) }.toString())
+            "/api/recent" -> RemoteServer.Response.json(onMain { channels(vm, vm.recentChannels()) }.toString())
+            "/api/play" -> {
+                val id = query["id"]?.toIntOrNull()
+                when {
+                    id == null -> err(400, "Paramètre id manquant")
+                    onMain { vm.playChannel(id) } -> ok()
+                    else -> err(404, "Chaîne introuvable")
+                }
+            }
+            "/api/favorite" -> {
+                val id = query["id"]?.toIntOrNull()
+                if (id == null) err(400, "Paramètre id manquant") else { onMain { vm.toggleFavorite(id) }; ok() }
             }
             "/api/login" -> {
                 val server = query["server"].orEmpty()
                 val user = query["user"].orEmpty()
                 val pass = query["pass"].orEmpty()
-                if (server.isBlank() || user.isBlank() || pass.isBlank()) return RemoteServer.Response.error(400, "Remplissez les trois champs")
-                val ok = onMain {
-                    if (vm.screen != Screen.Login) false else { vm.remoteLogin = Triple(server, user, pass); true }
+                when {
+                    server.isBlank() || user.isBlank() || pass.isBlank() -> err(400, "Remplissez les trois champs")
+                    onMain { if (vm.screen != Screen.Login) false else { vm.remoteLogin = Triple(server, user, pass); true } } -> ok()
+                    else -> err(409, "Déjà connecté : utilisez Réglages → Changer de compte d'abord")
                 }
-                if (ok) RemoteServer.Response.json("{\"ok\":true}")
-                else RemoteServer.Response.error(409, "Déjà connecté : utilisez Réglages → Changer de compte d'abord")
             }
-            "/api/system" -> RemoteServer.Response.json(onMain {
-                val r = tn.dartv.data.SystemCheck.run(activity)
-                JSONObject().put("verdict", r.verdict).put("items", JSONArray().apply {
-                    r.items.forEach { put(JSONObject().put("label", it.label).put("value", it.value).put("problem", it.problem)) }
-                })
-            }.toString())
-            "/api/screenshot" -> screenshot()?.let { RemoteServer.Response.png(it) }
-                ?: RemoteServer.Response.error(500, "Capture impossible")
-            else -> RemoteServer.Response.error(404, "Route inconnue")
+            else -> err(404, "Route inconnue")
         }
-    }
 
-    private fun channelJson(c: Channel) = JSONObject()
+    private fun channelJson(vm: AppViewModel, c: Channel) = JSONObject()
         .put("id", c.id)
         .put("name", c.name)
         .put("group", vm.groupLabel(c.categoryId))
         .put("icon", c.icon ?: JSONObject.NULL)
         .put("favorite", vm.isFavorite(c.id))
 
-    private fun channels(list: List<Channel>) = JSONArray().apply { list.take(100).forEach { put(channelJson(it)) } }
+    private fun channels(vm: AppViewModel, list: List<Channel>) =
+        JSONArray().apply { list.take(100).forEach { put(channelJson(vm, it)) } }
 
-    private fun search(q: String): JSONArray {
+    private fun search(vm: AppViewModel, q: String): JSONArray {
         val key = vm.normalize(q.trim())
         if (key.length < 2) return JSONArray()
-        return channels(vm.searchAll(key, limit = 60))
+        return channels(vm, vm.searchAll(key, limit = 60))
     }
 
-    private fun state(): JSONObject {
+    private fun state(vm: AppViewModel?, box: BoxControlService?): JSONObject {
+        val o = JSONObject()
+            .put("dartv", vm != null)
+            .put("box", JSONObject().put("enabled", box != null).put("package", box?.currentPackage() ?: JSONObject.NULL))
+        if (vm == null) return o.put("loggedIn", true)
         val s = vm.screen
-        return JSONObject()
+        return o
             .put("version", vm.installedVersion)
             .put("screen", s::class.simpleName)
             .put("tab", vm.selectedTab.name)
-            .put("playing", vm.nowPlaying?.let { channelJson(it) } ?: JSONObject.NULL)
+            .put("playing", vm.nowPlaying?.let { channelJson(vm, it) } ?: JSONObject.NULL)
             .put("channels", vm.channelCount)
             .put("visibleGroups", vm.visibleCategories.size)
             .put("format", vm.prefs.format)
@@ -148,7 +222,7 @@ class RemoteBridge(private val activity: Activity, private val vm: AppViewModel)
             .put("textTarget", vm.currentTextTarget()?.label ?: JSONObject.NULL)
     }
 
-    private fun key(k: String): Boolean {
+    private fun dartvKey(activity: android.app.Activity, k: String): Boolean {
         val code = when (k.lowercase()) {
             "up", "haut" -> KeyEvent.KEYCODE_DPAD_UP
             "down", "bas" -> KeyEvent.KEYCODE_DPAD_DOWN
@@ -167,8 +241,8 @@ class RemoteBridge(private val activity: Activity, private val vm: AppViewModel)
         return true
     }
 
-    /** Capture de l'interface DarTV (la vidéo elle-même apparaît en noir). */
-    private fun screenshot(): ByteArray? {
+    /** Capture de l'interface DarTV seule (la vidéo apparaît en noir). */
+    private fun dartvScreenshot(activity: android.app.Activity): ByteArray? {
         val view = onMain { activity.window.decorView }
         val w = view.width
         val h = view.height
@@ -185,7 +259,6 @@ class RemoteBridge(private val activity: Activity, private val vm: AppViewModel)
             true
         }
         if (!ok) return null
-        // Réduit à 960 px de large pour un transfert rapide.
         val scaled = if (w > 960) Bitmap.createScaledBitmap(bmp, 960, h * 960 / w, true) else bmp
         return ByteArrayOutputStream().use { out ->
             scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -195,19 +268,21 @@ class RemoteBridge(private val activity: Activity, private val vm: AppViewModel)
 
     companion object {
         private val HELP = """
-            {"auth":"en-tête X-Pin: <code> ou ?pin=<code>",
+            {"auth":"en-tête X-Pin: <code à 6 chiffres> ou ?pin=<code>",
              "routes":{
-              "GET /api/state":"état de l'appli, chaîne en cours, compte, derniers évènements",
-              "GET /api/screenshot":"capture PNG de l'interface",
-              "GET|POST /api/text?t=texte&mode=replace|append":"lire/écrire le champ texte actif de DarTV",
-              "POST /api/login?server=…&user=…&pass=…":"se connecter au compte IPTV depuis le téléphone",
+              "GET /api/state":"état : DarTV à l'écran ?, appli affichée sur la box, chaîne en cours, compte, évènements",
+              "GET /api/screenshot":"capture de l'écran (toute la box si le contrôle est activé)",
+              "POST /api/key?k=up|down|left|right|ok|back|home|recents|notifications|settings|chup|chdown|menu":"appuyer sur une touche",
+              "GET|POST /api/text?t=texte&mode=replace|append":"écrire dans le champ sélectionné (DarTV ou n'importe quelle appli)",
+              "GET /api/box/screen":"éléments affichés sur la box (texte, type, position, cliquable) avec un numéro i",
+              "POST /api/box/click?i=12":"cliquer l'élément n° i de la dernière lecture",
+              "POST /api/box/tap?fx=0.5&fy=0.3":"cliquer à une position (fractions de l'écran) ou ?x=…&y=… en pixels",
+              "GET /api/box/apps":"applis installées", "POST /api/box/open?package=…":"ouvrir une appli",
               "GET /api/system":"bilan mode développeur / restrictions de la box",
-              "POST /api/key?k=up|down|left|right|ok|back|chup|chdown|menu":"appuyer sur une touche",
-              "POST /api/tab?name=HOME|INFO|SPORT|FILMS|MORE|GUIDE|SETTINGS":"changer d'onglet",
-              "GET /api/search?q=texte":"chercher une chaîne",
-              "GET /api/favorites":"favoris", "GET /api/recent":"chaînes récentes",
-              "POST /api/play?id=123":"lancer une chaîne",
-              "POST /api/favorite?id=123":"ajouter/retirer un favori"}}
+              "POST /api/login?server=…&user=…&pass=…":"connecter DarTV au compte IPTV",
+              "POST /api/tab?name=HOME|INFO|SPORT|FILMS|MORE|GUIDE|SETTINGS":"onglet DarTV",
+              "GET /api/search?q=texte":"chercher une chaîne", "GET /api/favorites":"favoris", "GET /api/recent":"récentes",
+              "POST /api/play?id=123":"lancer une chaîne", "POST /api/favorite?id=123":"ajouter/retirer un favori"}}
         """.trimIndent()
     }
 }

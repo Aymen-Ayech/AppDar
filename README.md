@@ -7,7 +7,8 @@ Lecteur IPTV (Xtream Codes) simple et rapide pour Android TV / Google TV (ex. Xi
 - Les autres groupes ne sont **jamais supprimés**, seulement masqués : ils restent dans l'onglet **Plus** et se gèrent dans **Réglages → Gérer les groupes**.
 - **Favoris** : appui long sur OK sur une chaîne (ou → pendant la lecture).
 - **Guide TV** : listes déroulantes Pays / Thème / Groupe, recherche par nom, et grille des programmes (← → pour avancer dans le temps, OK pour regarder).
-- **Télécommande téléphone** : quand DarTV est ouvert, ouvrez l'adresse affichée dans Réglages sur un téléphone du même Wi-Fi et entrez le code à 4 chiffres. Recherche, favoris, flèches/OK/Retour, capture de l'écran. API JSON documentée sur `/api` (utilisable par une session Claude sur un PC du même réseau).
+- **Télécommande téléphone** : quand DarTV est ouvert, ouvrez l'adresse affichée dans Réglages sur un téléphone du même Wi-Fi et entrez le code à 6 chiffres. Recherche, favoris, flèches/OK/Retour, capture de l'écran. API JSON documentée sur `/api` (utilisable par une session Claude sur un PC du même réseau).
+- **Contrôle de la box** (sans mode développeur) : une fois activé dans Paramètres → Accessibilité → « DarTV – Contrôle de la box », la page du téléphone pilote **toute la box** : écran en direct (touchez l'image pour cliquer), flèches/OK/Retour/Accueil, texte dans n'importe quel champ, liste et ouverture des applis. Uniquement depuis le Wi-Fi de la maison, avec le code à 6 chiffres (blocage progressif après 5 erreurs).
 - **Réglages** : option « Dernière chaîne au démarrage » et écran **Diagnostic** (version, réseau, état du compte, temps de chargement, dernières erreurs) à prendre en photo pour signaler un problème.
 - **Lecture** : ↑/↓ pour changer de chaîne, OK pour le bandeau (programme en cours et suivant), Retour pour la liste.
 - Les identifiants sont saisis **sur la box** et ne sont stockés que dans l'appli. Ils ne sont pas dans ce dépôt.

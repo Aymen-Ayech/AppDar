@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">DarTV</string>
+    <string name="box_control_label">DarTV – Contrôle de la box</string>
+    <string name="box_control_description">Permet de piloter la box depuis votre téléphone (même Wi-Fi, avec le code affiché dans DarTV) : voir l\'écran, naviguer, cliquer et taper du texte dans n\'importe quelle appli. Aucune donnée n\'est envoyée sur Internet.</string>
 </resources>

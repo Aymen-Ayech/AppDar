@@ -334,6 +334,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var nowPlaying by mutableStateOf<Channel?>(null)
     /** Adresse de la télécommande web (ex. http://192.168.1.20:8080), null si inactive. */
     var remoteUrl by mutableStateOf<String?>(null)
+    /** Contrôle de la box (service d'accessibilité) activé ? Mis à jour à chaque retour dans DarTV. */
+    var boxControlEnabled by mutableStateOf(false)
 
     /** Identifiants envoyés depuis le téléphone (serveur, utilisateur, mot de passe). */
     var remoteLogin by mutableStateOf<Triple<String, String, String>?>(null)

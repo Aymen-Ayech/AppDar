@@ -38,7 +38,7 @@
   .err { color:#ff8a8a; }
   #shot { width:100%; border-radius:12px; margin-top:10px; display:none; }
   .pin { text-align:center; margin-top:18vh; }
-  .pin input { text-align:center; font-size:30px; letter-spacing:.4em; max-width:220px; }
+  .pin input { text-align:center; font-size:30px; letter-spacing:.3em; max-width:260px; }
   .pin button { margin-top:14px; padding:14px 30px; border-radius:14px; border:0; background:var(--accent); color:#fff; font-size:17px; font-weight:600; }
   .hidden { display:none !important; }
 </style>
@@ -47,8 +47,8 @@
 <main>
   <section id="login" class="pin hidden">
     <h1 style="justify-content:center"><b><span>Dar</span>TV</b></h1>
-    <p class="muted">Entrez le code affiché sur la télé<br>(Réglages → Télécommande téléphone)</p>
-    <input id="pin" inputmode="numeric" maxlength="4" autocomplete="one-time-code">
+    <p class="muted">Entrez le code à 6 chiffres affiché sur la télé<br>(DarTV → Réglages → Télécommande téléphone)</p>
+    <input id="pin" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
     <div><button id="go">Valider</button></div>
     <p id="pinerr" class="err"></p>
   </section>
@@ -76,9 +76,12 @@
       <p class="muted" style="margin:8px 0 0;font-size:13px">Sélectionnez d'abord un champ sur la télé (ex. la recherche du Guide TV), puis tapez.</p>
     </div>
 
+    <div id="dartvOnly">
     <h2>Chercher une chaîne</h2>
     <input id="q" type="search" placeholder="beIN, Wataniya, BFM…" autocomplete="off">
     <div class="list" id="results"></div>
+
+    </div>
 
     <h2>Télécommande</h2>
     <div class="pad">
@@ -88,10 +91,12 @@
     </div>
     <div class="row">
       <button data-k="back">↩ Retour</button>
+      <button data-k="home">⌂ Accueil box</button>
       <button data-k="chdown">Ch −</button>
       <button data-k="chup">Ch +</button>
     </div>
 
+    <div id="dartvOnly2">
     <h2>Aller à</h2>
     <div class="tabs">
       <button data-tab="HOME">Accueil</button><button data-tab="GUIDE">Guide TV</button>
@@ -102,14 +107,28 @@
     <h2>Favoris</h2>
     <div class="list" id="favs"><p class="muted">…</p></div>
 
+    </div>
+
+    <h2>Toute la box</h2>
+    <div class="card" id="boxoff" style="display:none">
+      <b>Contrôle de la box désactivé</b>
+      <p class="muted" style="margin:6px 0 0">Sur la télé : DarTV → Réglages → <b>Contrôle de la box</b>, puis activez <b>DarTV – Contrôle de la box</b> dans Accessibilité.</p>
+    </div>
+    <div id="boxon">
+      <p class="muted" style="margin:0 0 8px">Touchez l'image pour cliquer à cet endroit de la télé, comme avec une souris.</p>
+      <div style="position:relative"><img id="live" alt="Écran de la box" style="width:100%;border-radius:12px;display:block;background:#000;min-height:120px"></div>
+      <div class="row">
+        <button id="liveBtn">▶ Écran en direct</button>
+        <button id="appsBtn">▦ Applis</button>
+        <button data-k="recents">⧉ Récentes</button>
+      </div>
+      <div class="list" id="apps"></div>
+    </div>
+
     <h2>Mode développeur de la box</h2>
     <div class="row"><button id="sys">🔧 Pourquoi il ne s'active pas ?</button></div>
     <div class="card" id="sysout" style="display:none;margin-top:10px"></div>
 
-    <h2>Écran de la télé</h2>
-    <div class="row"><button id="snap">📷 Voir l'écran DarTV</button></div>
-    <img id="shot" alt="Capture de l'écran DarTV">
-    <p class="muted">La vidéo apparaît en noir sur la capture : seule l'interface est capturée.</p>
   </section>
 </main>
 <script>
@@ -134,7 +153,7 @@ async function tryPin() {
   catch (e) { if (e.message !== '401') $('pinerr').textContent = 'DarTV ne répond pas : est-il ouvert sur la télé ?'; }
 }
 $('go').onclick = tryPin;
-$('pin').addEventListener('keyup', (e) => { if ($('pin').value.length === 4 || e.key === 'Enter') tryPin(); });
+$('pin').addEventListener('keyup', (e) => { if ($('pin').value.length === 6 || e.key === 'Enter') tryPin(); });
 
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c])); }
 
@@ -165,14 +184,11 @@ $('q').addEventListener('input', () => {
 
 document.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => {
   navigator.vibrate?.(15);
-  api('/api/key?k=' + b.dataset.k, 'POST').then(() => setTimeout(refresh, 400));
+  api('/api/key?k=' + b.dataset.k, 'POST').then(() => { setTimeout(refresh, 400); if (liveTimer) setTimeout(shot, 500); }).catch(() => {});
 });
 document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => api('/api/tab?name=' + b.dataset.tab, 'POST'));
 
-$('snap').onclick = async () => {
-  const blob = await api('/api/screenshot');
-  $('shot').src = URL.createObjectURL(blob); $('shot').style.display = 'block';
-};
+
 
 $('sys').onclick = async () => {
   const r = await api('/api/system');
@@ -211,13 +227,50 @@ $('lgo').onclick = async () => {
   } catch (e) { $('lmsg').textContent = 'Erreur : ' + e.message; }
 };
 
+// ---- Toute la box : écran en direct, clic sur l'image, applis
+let apps = [];
+function appName(pkg) { return (apps.find((a) => a.package === pkg) || {}).name || pkg || '—'; }
+let liveTimer = null;
+async function shot() {
+  try { const blob = await api('/api/screenshot'); const old = $('live').src; $('live').src = URL.createObjectURL(blob); if (old) URL.revokeObjectURL(old); } catch (e) {}
+}
+$('liveBtn').onclick = () => {
+  if (liveTimer) { clearInterval(liveTimer); liveTimer = null; $('liveBtn').textContent = '▶ Écran en direct'; return; }
+  shot(); liveTimer = setInterval(shot, 2000); $('liveBtn').textContent = '⏸ Arrêter le direct';
+};
+$('live').onclick = async (e) => {
+  const r = $('live').getBoundingClientRect();
+  const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+  navigator.vibrate?.(15);
+  try { await api(`/api/box/tap?fx=${fx.toFixed(4)}&fy=${fy.toFixed(4)}`, 'POST'); } catch (err) {}
+  setTimeout(shot, 600);
+};
+$('appsBtn').onclick = async () => {
+  apps = await api('/api/box/apps');
+  $('apps').innerHTML = apps.sort((a, b) => a.name.localeCompare(b.name)).map((a) =>
+    `<div class="item" data-pkg="${esc(a.package)}"><div class="t"><b>${esc(a.name)}</b><small>${esc(a.package)}</small></div></div>`).join('');
+};
+$('apps').onclick = (e) => {
+  const it = e.target.closest('[data-pkg]');
+  if (it) api('/api/box/open?package=' + encodeURIComponent(it.dataset.pkg), 'POST').then(() => setTimeout(shot, 1200));
+};
+
 async function loadFavs() { channelList($('favs'), await api('/api/favorites'), 'Aucun favori.'); }
 
 async function refresh() {
   try {
     const s = await api('/api/state');
-    $('ver').textContent = 'v' + s.version;
-    $('loginbox').classList.toggle('hidden', s.loggedIn);
+    $('ver').textContent = s.version ? 'v' + s.version : '';
+    $('loginbox').classList.toggle('hidden', !s.dartv || s.loggedIn);
+    $('dartvOnly').classList.toggle('hidden', !s.dartv);
+    $('dartvOnly2').classList.toggle('hidden', !s.dartv);
+    $('boxoff').style.display = s.box.enabled ? 'none' : 'block';
+    $('boxon').classList.toggle('hidden', !s.box.enabled);
+    if (!s.dartv) {
+      $('now').innerHTML = `<small>Sur la box</small><b>${esc(appName(s.box.package))}</b>
+        <small>${s.box.enabled ? 'DarTV n\'est pas à l\'écran : la télécommande pilote toute la box' : 'Ouvrez DarTV sur la télé'}</small>`;
+      return;
+    }
     if (document.activeElement !== $('kbd')) $('ttarget').textContent = s.textTarget || 'aucun';
     $('now').innerHTML = s.playing
       ? `<small>En lecture</small><b>${esc(s.playing.name)}</b><small>${esc(s.playing.group || '')}</small>`
@@ -230,7 +283,8 @@ async function refresh() {
 
 function start() {
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');
-  refresh(); loadFavs(); setInterval(refresh, 4000);
+  refresh(); loadFavs().catch(() => {}); setInterval(refresh, 4000);
+  api('/api/box/apps').then((a) => { apps = a; }).catch(() => {});
 }
 
 if (pin) api('/api/state').then(start).catch(() => {}); else showLogin();
