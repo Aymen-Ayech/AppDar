@@ -97,10 +97,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             api = XtreamApi(it)
             start()
         }
-        checkUpdate(silent = true)
+        // La vérification se fait au premier onStart() (voir MainActivity).
+    }
+
+    private var lastUpdateCheck = 0L
+
+    /** Au retour dans DarTV : revérifie au plus une fois toutes les 30 minutes. */
+    fun checkUpdateIfStale() {
+        if (System.currentTimeMillis() - lastUpdateCheck > 30 * 60_000L) checkUpdate(silent = true)
     }
 
     fun checkUpdate(silent: Boolean = false) {
+        lastUpdateCheck = System.currentTimeMillis()
         viewModelScope.launch {
             val remote = withContext(Dispatchers.IO) { runCatching { updater.fetchRemote() }.getOrNull() }
             updateAvailable = remote?.takeIf { it.code > updater.installedCode }

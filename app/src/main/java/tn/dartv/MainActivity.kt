@@ -19,6 +19,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         RemoteHub.activityStarted(this, vm)
         vm.boxControlEnabled = RemoteHub.box != null
+        vm.checkUpdateIfStale()
     }
 
     override fun onStop() {
