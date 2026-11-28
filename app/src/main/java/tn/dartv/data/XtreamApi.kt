@@ -36,7 +36,7 @@ data class AccountInfo(
     val trial: Boolean,
 )
 
-data class EpgEntry(val title: String, val start: Long, val end: Long)
+data class EpgEntry(val title: String, val start: Long, val end: Long, val description: String = "")
 
 class XtreamException(message: String) : Exception(message)
 
@@ -106,15 +106,15 @@ class XtreamApi(private val account: Account) {
 
     fun streamsJson(): String = fetch(apiUrl("get_live_streams"))
 
-    fun shortEpg(streamId: Int): List<EpgEntry> {
-        val json = JSONObject(fetch(apiUrl("get_short_epg", "&stream_id=$streamId&limit=3")))
+    fun shortEpg(streamId: Int, limit: Int = 3): List<EpgEntry> {
+        val json = JSONObject(fetch(apiUrl("get_short_epg", "&stream_id=$streamId&limit=$limit")))
         val arr = json.optJSONArray("epg_listings") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val title = decode(o.optString("title"))
             val start = o.optString("start_timestamp").toLongOrNull() ?: return@mapNotNull null
             val end = o.optString("stop_timestamp").toLongOrNull() ?: return@mapNotNull null
-            EpgEntry(title, start * 1000, end * 1000)
+            EpgEntry(title, start * 1000, end * 1000, decode(o.optString("description")))
         }
     }
 

@@ -92,6 +92,31 @@ class ScreenshotTest {
         rule.onRoot().captureRoboImage("../captures/3-gerer-groupes.png")
     }
 
+    @Test fun guide() {
+        val vm = sampleVm()
+        val now = System.currentTimeMillis()
+        val h = 3_600_000L
+        val base = now / (30 * 60_000L) * (30 * 60_000L)
+        fun e(t: String, a: Double, b: Double, d: String = "") = EpgEntry(t, base + (a * h).toLong(), base + (b * h).toLong(), d)
+        vm.epgCache[1] = listOf(e("Le Journal", -0.5, 0.75, "Toute l'actualité en direct."), e("Grand angle", 0.75, 2.0), e("Le débat", 2.0, 3.5))
+        vm.epgCache[2] = listOf(e("L'Heure des pros", -0.25, 1.5), e("Soir Info", 1.5, 3.0))
+        vm.epgCache[3] = listOf(e("Journal de 20 h", -0.5, 0.5), e("Les informés", 0.5, 1.5), e("Météo", 1.5, 1.75), e("Nuit info", 1.75, 4.0))
+        vm.epgCache[4] = listOf(e("LCI Midi", -1.0, 1.0), e("24h Pujadas", 1.0, 3.0))
+        vm.epgCache[5] = emptyList()
+        vm.selectedTab = tn.dartv.Tab.GUIDE
+        rule.setContent { DarTvApp(vm) }
+        rule.waitForIdle()
+        Thread.sleep(400)
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+        rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().size.let { n ->
+            // Tabs (7) + 3 listes + recherche → on vise la 1re ligne de la grille.
+            rule.onAllNodes(hasClickAction())[minOf(10, n - 1)].requestFocus()
+        }
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("../captures/7-guide.png")
+    }
+
     @Test fun diagnostic() {
         val vm = sampleVm()
         tn.dartv.data.DiagLog.info("Liste mise à jour : 46 chaînes, 12 groupes en 2140 ms")

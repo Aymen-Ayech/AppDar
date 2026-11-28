@@ -84,7 +84,12 @@ fun HomeScreen(vm: AppViewModel) {
         Backdrop(focused ?: shelves.firstOrNull()?.channels?.firstOrNull())
 
         Column(Modifier.fillMaxSize()) {
-            TopBar(vm, tab, focusFirst = shelves.isEmpty() || tab == Tab.SETTINGS, initialFocus)
+            TopBar(vm, tab, focusFirst = shelves.isEmpty() || tab == Tab.SETTINGS || tab == Tab.GUIDE, initialFocus)
+
+            if (tab == Tab.GUIDE) {
+                GuidePane(vm)
+                return@Column
+            }
 
             if (tab == Tab.SETTINGS) {
                 SettingsPane(vm)
@@ -190,26 +195,13 @@ private fun TopBar(vm: AppViewModel, tab: Tab, focusFirst: Boolean, focus: Focus
                     modifier = if (t == tab && focusFirst) Modifier.focusRequester(focus) else Modifier,
                 ) {
                     Text(
-                        t.label,
+                        t.label + if (t == Tab.SETTINGS && vm.updateAvailable != null) "  ●" else "",
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
                     )
                 }
             }
-        }
-        if (vm.updateAvailable != null) {
-            Text(
-                "Mise à jour dispo",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Accent)
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
-            )
-            Spacer(Modifier.width(16.dp))
         }
         Clock()
     }

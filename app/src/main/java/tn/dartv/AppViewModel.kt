@@ -2,12 +2,15 @@ package tn.dartv
 
 import android.app.Application
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import tn.dartv.data.Account
 import tn.dartv.data.AccountInfo
@@ -35,8 +38,12 @@ const val FAVORITES = "__fav__"
 const val RECENT = "__recent__"
 
 enum class Tab(val label: String) {
-    HOME("Accueil"), INFO("Info"), SPORT("Sport"), FILMS("Films"), MORE("Plus"), SETTINGS("Réglages")
+    HOME("Accueil"), INFO("Info"), SPORT("Sport"), FILMS("Films"), MORE("Plus"), GUIDE("Guide TV"), SETTINGS("Réglages")
 }
+
+/** Filtres du Guide TV (conservés en revenant du lecteur). */
+const val GROUPS_VISIBLE = "__visible__"
+const val GROUPS_ALL = "__all__"
 
 /** Une rangée horizontale de chaînes. */
 data class Shelf(val key: String, val title: String, val channels: List<Channel>)
@@ -161,7 +168,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Tab.FILMS -> visibleCategories.filter { GroupRules.topic(it.name) == 2 }.map { shelfOf(it) }
         Tab.MORE -> visibleCategories.filter { GroupRules.topic(it.name) == null }.map { shelfOf(it) } +
             hiddenCategories.map { shelfOf(it, hiddenTag = true) }
-        Tab.SETTINGS -> emptyList()
+        Tab.GUIDE, Tab.SETTINGS -> emptyList()
     }
 
     val channelCount: Int get() = channelsById.size
@@ -405,5 +412,55 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun loadEpg(id: Int): List<EpgEntry> = withContext(Dispatchers.IO) {
         runCatching { api?.shortEpg(id) }.getOrNull().orEmpty()
+    }
+
+    // ---------- Guide TV ----------
+    var guideCountry by mutableStateOf<Int?>(null)   // null = tous, 0 = France, 1 = Tunisie/arabe, -1 = autres
+    var guideTheme by mutableStateOf<Int?>(null)     // null = tous, 0 Info, 1 Sport, 2 Films, -1 autres
+    var guideGroup by mutableStateOf(GROUPS_VISIBLE) // GROUPS_VISIBLE, GROUPS_ALL ou id de groupe
+    var guideQuery by mutableStateOf("")
+
+    /** Programmes par chaîne (chargés à la demande, ligne par ligne). */
+    val epgCache = mutableStateMapOf<Int, List<EpgEntry>>()
+    private val epgLoading = mutableSetOf<Int>()
+    private val epgLimiter = Semaphore(4)
+
+    fun requestEpg(id: Int) {
+        if (id in epgCache || !epgLoading.add(id)) return
+        viewModelScope.launch {
+            val list = epgLimiter.withPermit {
+                withContext(Dispatchers.IO) { runCatching { api?.shortEpg(id, limit = 12) }.getOrNull().orEmpty() }
+            }
+            epgCache[id] = list
+            epgLoading.remove(id)
+        }
+    }
+
+    private fun matches(code: Int?, value: Int?) = code == null || (code == -1 && value == null) || code == value
+
+    /** Groupes correspondant aux filtres Pays / Thème (pour la liste déroulante « Groupe »). */
+    fun guideCategories(visibleOnly: Boolean = guideGroup == GROUPS_VISIBLE): List<Category> = categories
+        .filter { matches(guideCountry, GroupRules.country(it.name)) && matches(guideTheme, GroupRules.topic(it.name)) }
+        .filter { !visibleOnly || it.id !in hidden }
+        .sortedWith(compareBy({ GroupRules.rank(it.name) }, { it.name.lowercase() }))
+
+    private val searchKeys = HashMap<Int, String>()
+
+    fun normalize(s: String): String =
+        java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "").lowercase()
+
+    /** Chaînes affichées dans le Guide selon tous les filtres. */
+    suspend fun guideChannels(): List<Channel> = withContext(Dispatchers.Default) {
+        val cats = guideCategories().let { list ->
+            if (guideGroup == GROUPS_VISIBLE || guideGroup == GROUPS_ALL) list
+            else categories.filter { it.id == guideGroup }
+        }
+        val q = normalize(guideQuery.trim())
+        cats.asSequence()
+            .flatMap { channelsByCat[it.id].orEmpty().asSequence() }
+            .filter { ch -> q.isEmpty() || (synchronized(searchKeys) { searchKeys.getOrPut(ch.id) { normalize(ch.name) } }).contains(q) }
+            .distinctBy { it.id }
+            .toList()
     }
 }

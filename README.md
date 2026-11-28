@@ -6,6 +6,7 @@ Lecteur IPTV (Xtream Codes) simple et rapide pour Android TV / Google TV (ex. Xi
 - Au premier lancement, on ne voit que **France + Tunisie/arabe** dans les groupes **Info, Sport et Films** (dans cet ordre).
 - Les autres groupes ne sont **jamais supprimés**, seulement masqués : ils restent dans l'onglet **Plus** et se gèrent dans **Réglages → Gérer les groupes**.
 - **Favoris** : appui long sur OK sur une chaîne (ou → pendant la lecture).
+- **Guide TV** : listes déroulantes Pays / Thème / Groupe, recherche par nom, et grille des programmes (← → pour avancer dans le temps, OK pour regarder).
 - **Réglages** : option « Dernière chaîne au démarrage » et écran **Diagnostic** (version, réseau, état du compte, temps de chargement, dernières erreurs) à prendre en photo pour signaler un problème.
 - **Lecture** : ↑/↓ pour changer de chaîne, OK pour le bandeau (programme en cours et suivant), Retour pour la liste.
 - Les identifiants sont saisis **sur la box** et ne sont stockés que dans l'appli. Ils ne sont pas dans ce dépôt.
@@ -38,3 +39,7 @@ Captures générées à partir du vrai code de l'appli, avec des chaînes d'exem
 | Réglages | Lecture |
 |---|---|
 | ![Réglages](captures/5-reglages.png) | ![Lecture](captures/4-lecture.png) |
+
+| Guide TV | Diagnostic |
+|---|---|
+| ![Guide](captures/7-guide.png) | ![Diagnostic](captures/6-diagnostic.png) |
