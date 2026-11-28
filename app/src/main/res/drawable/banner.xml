@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#101826" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#E63946" android:pathData="M0,150h320v30h-320z" />
+    <!-- maison -->
+    <path android:fillColor="#F1FAEE" android:pathData="M160,28 L222,78 L208,78 L208,132 L112,132 L112,78 L98,78 Z" />
+    <!-- écran -->
+    <path android:fillColor="#101826" android:pathData="M128,88h64v34h-64z" />
+    <!-- bouton lecture -->
+    <path android:fillColor="#E63946" android:pathData="M152,94 L172,105 L152,116 Z" />
+</vector>

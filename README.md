@@ -1,0 +1,25 @@
+# DarTV
+
+Lecteur IPTV (Xtream Codes) simple et rapide pour Android TV / Google TV (ex. Xiaomi TV Box S).
+
+- Au premier lancement, on ne voit que **France + Tunisie/arabe** dans les groupes **Info, Sport et Films** (dans cet ordre).
+- Les autres groupes ne sont **jamais supprimés**, seulement masqués : ils restent dans **« Autres groupes »** et se gèrent dans **« Gérer les groupes »**.
+- **Favoris** : appui long sur OK sur une chaîne (ou → pendant la lecture).
+- **Lecture** : ↑/↓ pour changer de chaîne, OK pour le bandeau (programme en cours et suivant), Retour pour la liste.
+- Les identifiants sont saisis **sur la box** et ne sont stockés que dans l'appli. Ils ne sont pas dans ce dépôt.
+
+## Installer sur la box
+
+1. Sur la box, installez **Downloader** depuis le Play Store.
+2. Autorisez Downloader à installer des applis : *Paramètres → Applications → Sécurité et restrictions → Sources inconnues*.
+3. Dans Downloader, ouvrez :
+   `https://github.com/Aymen-Ayech/Nutrition-/releases/download/dartv-latest/DarTV.apk`
+   (si le dépôt est renommé, remplacez `Nutrition-` par le nouveau nom).
+4. Installez, puis ouvrez **DarTV** et entrez serveur, utilisateur et mot de passe.
+
+## Développement
+
+L'APK est construit automatiquement par GitHub Actions à chaque push (`.github/workflows/build-apk.yml`)
+et publié dans la release `dartv-latest`.
+
+Localement : `./gradlew assembleRelease` (Android SDK 35, JDK 17+).

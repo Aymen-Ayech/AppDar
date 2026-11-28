@@ -1,0 +1,138 @@
+package tn.dartv.data
+
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/** Compte Xtream Codes saisi par l'utilisateur sur la box (jamais dans le code). */
+data class Account(val server: String, val username: String, val password: String) {
+    val base: String
+        get() {
+            var s = server.trim().trimEnd('/')
+            if (!s.startsWith("http://", true) && !s.startsWith("https://", true)) s = "http://$s"
+            return s
+        }
+}
+
+data class Category(val id: String, val name: String)
+
+data class Channel(
+    val id: Int,
+    val num: Int,
+    val name: String,
+    val icon: String?,
+    val categoryId: String,
+)
+
+data class EpgEntry(val title: String, val start: Long, val end: Long)
+
+class XtreamException(message: String) : Exception(message)
+
+/** Client minimal de l'API Xtream Codes (player_api.php). */
+class XtreamApi(private val account: Account) {
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun apiUrl(action: String?, extra: String = ""): String {
+        val sb = StringBuilder(account.base)
+            .append("/player_api.php?username=").append(enc(account.username))
+            .append("&password=").append(enc(account.password))
+        if (action != null) sb.append("&action=").append(action)
+        return sb.append(extra).toString()
+    }
+
+    private fun fetch(url: String): String {
+        val c = try {
+            URL(url).openConnection() as HttpURLConnection
+        } catch (e: Exception) {
+            throw XtreamException("Adresse du serveur invalide")
+        }
+        c.connectTimeout = 15_000
+        c.readTimeout = 90_000
+        c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", USER_AGENT)
+        try {
+            val code = try {
+                c.responseCode
+            } catch (e: Exception) {
+                throw XtreamException("Serveur injoignable. Vérifiez l'adresse et Internet.")
+            }
+            if (code == 401 || code == 403) throw XtreamException("Accès refusé par le serveur ($code)")
+            if (code !in 200..299) throw XtreamException("Erreur du serveur ($code)")
+            return c.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Vérifie les identifiants ; lève une XtreamException lisible sinon. */
+    fun login() {
+        val json = try {
+            JSONObject(fetch(apiUrl(null)))
+        } catch (e: XtreamException) {
+            throw e
+        } catch (e: Exception) {
+            throw XtreamException("Réponse du serveur invalide")
+        }
+        val info = json.optJSONObject("user_info") ?: throw XtreamException("Identifiants incorrects")
+        if (info.optInt("auth", 0) != 1) throw XtreamException("Identifiants incorrects")
+        val status = info.optString("status", "Active")
+        if (!status.equals("Active", ignoreCase = true)) throw XtreamException("Compte : $status")
+    }
+
+    fun categoriesJson(): String = fetch(apiUrl("get_live_categories"))
+
+    fun streamsJson(): String = fetch(apiUrl("get_live_streams"))
+
+    fun shortEpg(streamId: Int): List<EpgEntry> {
+        val json = JSONObject(fetch(apiUrl("get_short_epg", "&stream_id=$streamId&limit=3")))
+        val arr = json.optJSONArray("epg_listings") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val title = decode(o.optString("title"))
+            val start = o.optString("start_timestamp").toLongOrNull() ?: return@mapNotNull null
+            val end = o.optString("stop_timestamp").toLongOrNull() ?: return@mapNotNull null
+            EpgEntry(title, start * 1000, end * 1000)
+        }
+    }
+
+    fun streamUrl(id: Int, ext: String) =
+        "${account.base}/live/${account.username}/${account.password}/$id.$ext"
+
+    private fun decode(s: String): String = try {
+        String(Base64.decode(s, Base64.DEFAULT), Charsets.UTF_8).trim()
+    } catch (e: Exception) {
+        s
+    }
+
+    companion object {
+        const val USER_AGENT = "DarTV/1.0"
+
+        fun parseCategories(raw: String): List<Category> {
+            val arr = JSONArray(raw)
+            return (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("category_id").ifEmpty { return@mapNotNull null }
+                Category(id, o.optString("category_name").trim())
+            }
+        }
+
+        fun parseChannels(raw: String): List<Channel> {
+            val arr = JSONArray(raw)
+            return (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optInt("stream_id", -1).takeIf { it >= 0 } ?: return@mapNotNull null
+                Channel(
+                    id = id,
+                    num = o.optInt("num", i + 1),
+                    name = o.optString("name").trim(),
+                    icon = o.optString("stream_icon").takeIf { it.startsWith("http") },
+                    categoryId = o.optString("category_id"),
+                )
+            }
+        }
+    }
+}
