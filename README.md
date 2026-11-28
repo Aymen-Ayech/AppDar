@@ -17,8 +17,8 @@ Lecteur IPTV (Xtream Codes) simple et rapide pour Android TV / Google TV (ex. Xi
 1. Sur la box, installez **Downloader** depuis le Play Store.
 2. Autorisez Downloader à installer des applis : *Paramètres → Applications → Sécurité et restrictions → Sources inconnues*.
 3. Dans Downloader, ouvrez :
-   `https://github.com/Aymen-Ayech/Nutrition-/releases/download/dartv-latest/DarTV.apk`
-   (si le dépôt est renommé, remplacez `Nutrition-` par le nouveau nom).
+   `https://github.com/Aymen-Ayech/AppDar/releases/download/dartv-latest/DarTV.apk`
+   (l'ancien lien avec `Nutrition-` redirige aussi).
 4. Installez, puis ouvrez **DarTV** et entrez serveur, utilisateur et mot de passe.
 
 ## Développement

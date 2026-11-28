@@ -18,7 +18,7 @@ android {
         targetSdk = 35
         versionCode = runNumber
         versionName = "1.0.$runNumber"
-        val repo = System.getenv("GITHUB_REPOSITORY") ?: "Aymen-Ayech/Nutrition-"
+        val repo = System.getenv("GITHUB_REPOSITORY") ?: "Aymen-Ayech/AppDar"
         buildConfigField("String", "UPDATE_BASE", "\"https://github.com/$repo/releases/download/dartv-latest/\"")
     }
 
