@@ -98,7 +98,7 @@ class RemoteServer(private val api: Api) {
 
                 when {
                     path == "/" || path == "/index.html" -> write(out, Response(200, "text/html; charset=utf-8", api.page()))
-                    path.startsWith("/api/") -> {
+                    path == "/api" || path.startsWith("/api/") -> {
                         val now = System.currentTimeMillis()
                         val pin = headers["x-pin"] ?: query["pin"]
                         when {

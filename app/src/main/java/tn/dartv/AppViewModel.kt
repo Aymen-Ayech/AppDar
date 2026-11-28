@@ -1,6 +1,7 @@
 package tn.dartv
 
 import android.app.Application
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,6 +85,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var serverPingMs by mutableStateOf<Long?>(null); private set
     var lastZapMs by mutableStateOf<Long?>(null); private set
     var autoResume by mutableStateOf(prefs.autoResume); private set
+    /** Affichage léger : cartes texte sans logos ni effets (pour les box peu puissantes). */
+    var lightMode by mutableStateOf(prefs.lightMode); private set
     val serverHost: String get() = api?.host ?: "—"
 
     // ---------- Mise à jour ----------
@@ -153,12 +156,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    val visibleCategories: List<Category>
-        get() = categories.filter { it.id !in hidden }
+    // Listes calculées une fois, puis seulement quand les groupes, les groupes masqués,
+    // les favoris ou les récents changent — et non plus à chaque appui de touche.
+    private val visibleState = derivedStateOf {
+        categories.filter { it.id !in hidden }
             .sortedWith(compareBy({ GroupRules.rank(it.name) }, { it.name.lowercase() }))
+    }
+    private val hiddenState = derivedStateOf {
+        categories.filter { it.id in hidden }.sortedBy { it.name.lowercase() }
+    }
+    private val categoryById = derivedStateOf { categories.associateBy { it.id } }
 
-    val hiddenCategories: List<Category>
-        get() = categories.filter { it.id in hidden }.sortedBy { it.name.lowercase() }
+    val visibleCategories: List<Category> get() = visibleState.value
+    val hiddenCategories: List<Category> get() = hiddenState.value
 
     fun favoriteChannels(): List<Channel> = favorites.mapNotNull { channelsById[it] }
 
@@ -170,7 +180,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         channelsByCat[c.id].orEmpty(),
     )
 
-    fun shelves(tab: Tab): List<Shelf> = when (tab) {
+    private val shelfStates = Tab.entries.associateWith { t -> derivedStateOf { buildShelves(t) } }
+
+    fun shelves(tab: Tab): List<Shelf> = shelfStates.getValue(tab).value
+
+    private fun buildShelves(tab: Tab): List<Shelf> = when (tab) {
         Tab.HOME -> buildList {
             favoriteChannels().takeIf { it.isNotEmpty() }?.let { add(Shelf(FAVORITES, "Favoris", it)) }
             recentChannels().takeIf { it.isNotEmpty() }?.let { add(Shelf(RECENT, "Regardées récemment", it)) }
@@ -308,6 +322,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         categories = cats.filter { byCat[it.id]?.isNotEmpty() == true }
         channelsByCat = byCat
         channelsById = streams.associateBy { it.id }
+        buildSearchIndex(streams)
 
         // Tri automatique appliqué uniquement aux groupes jamais vus.
         val known = prefs.known
@@ -381,14 +396,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun groupLabel(categoryId: String): String =
-        categories.firstOrNull { it.id == categoryId }?.let { GroupRules.prettyName(it.name) } ?: ""
+        categoryById.value[categoryId]?.let { GroupRules.prettyName(it.name) } ?: ""
 
-    /** Recherche dans toutes les chaînes ; groupes affichés d'abord. */
+    /**
+     * Recherche dans toutes les chaînes ; groupes affichés d'abord.
+     * À appeler hors du thread principal (des dizaines de milliers de chaînes à parcourir).
+     */
     fun searchAll(normalizedQuery: String, limit: Int): List<Channel> {
-        val hits = channelsById.values.filter { ch ->
-            synchronized(searchKeys) { searchKeys.getOrPut(ch.id) { normalize(ch.name) } }.contains(normalizedQuery)
-        }
-        return hits.sortedWith(compareBy({ it.categoryId in hidden }, { it.name.length }, { it.name })).take(limit)
+        val hid = hidden
+        val hits = channelsById.values.filter { ch -> searchKey(ch).contains(normalizedQuery) }
+        return hits.sortedWith(compareBy({ it.categoryId in hid }, { it.name.length }, { it.name })).take(limit)
     }
 
     fun play(channels: List<Channel>, index: Int, shelfKey: String? = null) {
@@ -413,6 +430,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openSystemCheck() { screen = Screen.SystemCheck }
     fun openRemoteInfo() { screen = Screen.RemoteInfo }
     fun closeDiagnostic() { screen = Screen.Home }
+
+    fun toggleLightMode() {
+        lightMode = !lightMode
+        prefs.lightMode = lightMode
+    }
 
     fun toggleAutoResume() {
         autoResume = !autoResume
@@ -513,11 +535,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         .filter { !visibleOnly || it.id !in hidden }
         .sortedWith(compareBy({ GroupRules.rank(it.name) }, { it.name.lowercase() }))
 
-    private val searchKeys = HashMap<Int, String>()
+    /** Noms de chaînes normalisés pour la recherche, préparés en arrière-plan après chaque chargement. */
+    @Volatile private var searchKeys: Map<Int, String> = emptyMap()
+    private var indexJob: kotlinx.coroutines.Job? = null
+
+    private fun buildSearchIndex(streams: List<Channel>) {
+        indexJob?.cancel()
+        indexJob = viewModelScope.launch(Dispatchers.Default) {
+            val m = HashMap<Int, String>(streams.size * 2)
+            for (ch in streams) m[ch.id] = normalize(ch.name)
+            searchKeys = m
+        }
+    }
+
+    private fun searchKey(ch: Channel): String = searchKeys[ch.id] ?: normalize(ch.name)
+
+    private val accents = Regex("\\p{Mn}+")
 
     fun normalize(s: String): String =
         java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "").lowercase()
+            .replace(accents, "").lowercase()
 
     /** Chaînes affichées dans le Guide selon tous les filtres. */
     suspend fun guideChannels(): List<Channel> = withContext(Dispatchers.Default) {
@@ -528,7 +565,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val q = normalize(guideQuery.trim())
         cats.asSequence()
             .flatMap { channelsByCat[it.id].orEmpty().asSequence() }
-            .filter { ch -> q.isEmpty() || (synchronized(searchKeys) { searchKeys.getOrPut(ch.id) { normalize(ch.name) } }).contains(q) }
+            .filter { ch -> q.isEmpty() || searchKey(ch).contains(q) }
             .distinctBy { it.id }
             .toList()
     }

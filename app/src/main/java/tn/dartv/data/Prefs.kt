@@ -55,6 +55,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoResume", false)
         set(v) = sp.edit().putBoolean("autoResume", v).apply()
 
+    /** Affichage léger (cartes texte, sans logos ni effets). */
+    var lightMode: Boolean
+        get() = sp.getBoolean("lightMode", false)
+        set(v) = sp.edit().putBoolean("lightMode", v).apply()
+
     /** Heure de la dernière mise à jour complète de la liste. */
     var lastRefresh: Long
         get() = sp.getLong("lastRefresh", 0)

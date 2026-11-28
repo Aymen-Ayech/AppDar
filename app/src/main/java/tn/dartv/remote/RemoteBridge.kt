@@ -148,7 +148,8 @@ class RemoteBridge(private val ctx: Context) : RemoteServer.Api {
                 val t = Tab.entries.firstOrNull { it.name.equals(query["name"], true) || it.label.equals(query["name"], true) }
                 if (t == null) err(400, "Onglet inconnu") else { onMain { vm.goToTab(t) }; ok() }
             }
-            "/api/search" -> RemoteServer.Response.json(onMain { search(vm, query["q"].orEmpty()) }.toString())
+            // Hors du thread principal : la recherche ne doit pas figer l'écran.
+            "/api/search" -> RemoteServer.Response.json(search(vm, query["q"].orEmpty()).toString())
             "/api/favorites" -> RemoteServer.Response.json(onMain { channels(vm, vm.favoriteChannels()) }.toString())
             "/api/recent" -> RemoteServer.Response.json(onMain { channels(vm, vm.recentChannels()) }.toString())
             "/api/play" -> {

@@ -29,8 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -68,8 +66,9 @@ fun HomeScreen(vm: AppViewModel) {
     val tab = vm.selectedTab
     val shelves = vm.shelves(tab)
 
-    var focused by remember { mutableStateOf<Channel?>(null) }
-    var focusedShelf by remember { mutableStateOf("") }
+    // Lus seulement par le bandeau du haut : changer de carte ne redessine plus tout l'écran.
+    val focused = remember { mutableStateOf<Channel?>(null) }
+    val focusedShelf = remember { mutableStateOf("") }
 
     // Retour du lecteur : on re-sélectionne la chaîne regardée.
     val returnShelf = shelves.indexOfFirst { it.key == vm.lastShelf }
@@ -81,7 +80,7 @@ fun HomeScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { runCatching { initialFocus.requestFocus() } }
 
     Box(Modifier.fillMaxSize()) {
-        Backdrop(focused ?: shelves.firstOrNull()?.channels?.firstOrNull())
+        Backdrop()
 
         Column(Modifier.fillMaxSize()) {
             TopBar(vm, tab, focusFirst = shelves.isEmpty() || tab == Tab.SETTINGS || tab == Tab.GUIDE, initialFocus)
@@ -97,11 +96,7 @@ fun HomeScreen(vm: AppViewModel) {
             }
 
             val first = shelves.firstOrNull { it.channels.isNotEmpty() }
-            Hero(
-                vm,
-                focused ?: first?.channels?.first(),
-                focusedShelf.ifEmpty { first?.title ?: "" },
-            )
+            FocusedHero(vm, focused, focusedShelf, first)
 
             if (shelves.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -131,7 +126,8 @@ fun HomeScreen(vm: AppViewModel) {
                         },
                         focusRequester = initialFocus,
                         isFavorite = vm::isFavorite,
-                        onFocus = { ch -> focused = ch; focusedShelf = shelf.title },
+                        light = vm.lightMode,
+                        onFocus = { ch -> focused.value = ch; focusedShelf.value = shelf.title },
                         onClick = { i -> vm.play(shelf.channels, i, shelf.key) },
                         onLongClick = { ch -> vm.toggleFavorite(ch.id) },
                     )
@@ -141,18 +137,13 @@ fun HomeScreen(vm: AppViewModel) {
     }
 }
 
-/** Fond : logo de la chaîne sélectionnée, très flou, + dégradé sombre. */
+/**
+ * Fond fixe en dégradé. (L'ancien fond — logo plein écran très flou, recalculé à chaque
+ * déplacement — était l'effet le plus lourd pour le processeur graphique de la box.)
+ */
 @Composable
-private fun Backdrop(channel: Channel?) {
+private fun Backdrop() {
     Box(Modifier.fillMaxSize()) {
-        if (channel?.icon != null) {
-            AsyncImage(
-                model = channel.icon,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(80.dp).alpha(0.35f),
-            )
-        }
         Box(
             Modifier.fillMaxSize().background(
                 Brush.radialGradient(
@@ -218,6 +209,21 @@ private fun Clock() {
         }
     }
     Text(now, fontSize = 22.sp, fontWeight = FontWeight.Medium, color = Color.White)
+}
+
+/** Lit la chaîne sélectionnée ici seulement, pour que seul le bandeau se redessine. */
+@Composable
+private fun FocusedHero(
+    vm: AppViewModel,
+    focused: androidx.compose.runtime.State<Channel?>,
+    focusedShelf: androidx.compose.runtime.State<String>,
+    first: tn.dartv.Shelf?,
+) {
+    Hero(
+        vm,
+        focused.value ?: first?.channels?.first(),
+        focusedShelf.value.ifEmpty { first?.title ?: "" },
+    )
 }
 
 /** Grande zone en haut : la chaîne sélectionnée et son programme. */
@@ -296,7 +302,7 @@ private fun Hero(vm: AppViewModel, channel: Channel?, shelfTitle: String) {
                 )
             }
         }
-        if (channel != null) {
+        if (channel != null && !vm.lightMode) {
             Box(
                 Modifier
                     .height(150.dp)
@@ -326,6 +332,7 @@ private fun ShelfRow(
     focusIndex: Int,
     focusRequester: FocusRequester,
     isFavorite: (Int) -> Boolean,
+    light: Boolean,
     onFocus: (Channel) -> Unit,
     onClick: (Int) -> Unit,
     onLongClick: (Channel) -> Unit,
@@ -348,6 +355,7 @@ private fun ShelfRow(
                 ChannelCard(
                     channel = ch,
                     favorite = isFavorite(ch.id),
+                    light = light,
                     modifier = if (i == focusIndex) Modifier.focusRequester(focusRequester) else Modifier,
                     onFocus = { onFocus(ch) },
                     onClick = { onClick(i) },
@@ -362,6 +370,7 @@ private fun ShelfRow(
 private fun ChannelCard(
     channel: Channel,
     favorite: Boolean,
+    light: Boolean,
     modifier: Modifier,
     onFocus: () -> Unit,
     onClick: () -> Unit,
@@ -384,19 +393,20 @@ private fun ChannelCard(
             border = CardDefaults.border(
                 focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = CardShape),
             ),
-            glow = CardDefaults.glow(focusedGlow = Glow(Color.White.copy(alpha = 0.35f), 20.dp)),
+            // Halo lumineux : joli mais coûteux, retiré en affichage léger.
+            glow = if (light) CardDefaults.glow() else CardDefaults.glow(focusedGlow = Glow(Color.White.copy(alpha = 0.35f), 20.dp)),
             colors = CardDefaults.colors(
                 containerColor = Color(0xFF1D2331),
                 focusedContainerColor = Color(0xFF283044),
             ),
         ) {
             Box(
-                Modifier.fillMaxSize().background(
+                if (light) Modifier.fillMaxSize() else Modifier.fillMaxSize().background(
                     Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.Transparent)),
                 ),
                 contentAlignment = Alignment.Center,
             ) {
-                ChannelArt(channel, big = false)
+                if (light) ChannelLabel(channel) else ChannelArt(channel, big = false)
                 if (favorite) {
                     Text(
                         "★",
@@ -417,6 +427,21 @@ private fun ChannelCard(
             modifier = Modifier.padding(start = 4.dp, top = if (isFocused) 14.dp else 8.dp),
         )
     }
+}
+
+/** Affichage léger : le nom de la chaîne en texte, sans image à télécharger ni décoder. */
+@Composable
+private fun ChannelLabel(channel: Channel) {
+    Text(
+        channel.name.substringAfter(": ").ifBlank { channel.name },
+        fontSize = 17.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = Color.White.copy(alpha = 0.85f),
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.padding(horizontal = 12.dp),
+    )
 }
 
 /** Logo de la chaîne, ou ses initiales si le fournisseur n'en donne pas. */
@@ -492,6 +517,13 @@ private fun SettingsPane(vm: AppViewModel) {
                 else "Désactivé · OK pour l'activer (Accessibilité → DarTV)",
                 highlight = !vm.boxControlEnabled,
             ) { tn.dartv.data.SystemCheck.openAccessibility(ctx) }
+        }
+        item {
+            SettingTile(
+                "▦",
+                "Affichage",
+                if (vm.lightMode) "Léger : noms des chaînes, sans logos" else "Logos : appuyez pour l'affichage léger",
+            ) { vm.toggleLightMode() }
         }
         item { SettingTile("☰", "Gérer les groupes", "Afficher ou masquer") { vm.openGroups() } }
         item {

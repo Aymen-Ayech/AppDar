@@ -12,6 +12,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        coil.Coil.setImageLoader(
+            coil.ImageLoader.Builder(applicationContext)
+                .memoryCache { coil.memory.MemoryCache.Builder(applicationContext).maxSizePercent(0.15).build() }
+                .diskCache {
+                    coil.disk.DiskCache.Builder()
+                        .directory(cacheDir.resolve("logos"))
+                        .maxSizeBytes(64L * 1024 * 1024)
+                        .build()
+                }
+                .allowRgb565(true)
+                .crossfade(false)
+                .respectCacheHeaders(false)
+                .build(),
+        )
         setContent { DarTvApp(vm) }
     }
 
