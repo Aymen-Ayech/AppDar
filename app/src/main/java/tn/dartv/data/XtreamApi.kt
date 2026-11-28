@@ -3,6 +3,9 @@ package tn.dartv.data
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import android.util.JsonReader
+import android.util.JsonToken
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -106,6 +109,26 @@ class XtreamApi(private val account: Account) {
 
     fun streamsJson(): String = fetch(apiUrl("get_live_streams"))
 
+    /**
+     * Télécharge la liste des chaînes directement dans un fichier, sans la garder en mémoire
+     * (57 000 chaînes = plusieurs dizaines de Mo : la charger d'un bloc fait ramer la box).
+     */
+    fun downloadStreams(target: File) {
+        val c = URL(apiUrl("get_live_streams")).openConnection() as HttpURLConnection
+        c.connectTimeout = 15_000
+        c.readTimeout = 90_000
+        c.setRequestProperty("User-Agent", USER_AGENT)
+        try {
+            val code = try { c.responseCode } catch (e: Exception) {
+                throw XtreamException("Serveur injoignable. Vérifiez l'adresse et Internet.")
+            }
+            if (code !in 200..299) throw XtreamException("Erreur du serveur ($code)")
+            c.inputStream.use { input -> target.outputStream().use { input.copyTo(it, 64 * 1024) } }
+        } finally {
+            c.disconnect()
+        }
+    }
+
     fun shortEpg(streamId: Int, limit: Int = 3): List<EpgEntry> {
         val json = JSONObject(fetch(apiUrl("get_short_epg", "&stream_id=$streamId&limit=$limit")))
         val arr = json.optJSONArray("epg_listings") ?: return emptyList()
@@ -138,6 +161,45 @@ class XtreamApi(private val account: Account) {
                 Category(id, o.optString("category_name").trim())
             }
         }
+
+        /** Lecture en flux du fichier des chaînes : mémoire minimale. */
+        fun parseChannels(file: File): List<Channel> {
+            val out = ArrayList<Channel>(60_000)
+            JsonReader(file.bufferedReader(Charsets.UTF_8, 64 * 1024)).use { r ->
+                r.beginArray()
+                var i = 0
+                while (r.hasNext()) {
+                    var id = -1; var num = i + 1; var name = ""; var icon: String? = null; var cat = ""
+                    r.beginObject()
+                    while (r.hasNext()) {
+                        val key = r.nextName()
+                        if (r.peek() == JsonToken.NULL) { r.nextNull(); continue }
+                        when (key) {
+                            "stream_id" -> id = readInt(r) ?: -1
+                            "num" -> num = readInt(r) ?: num
+                            "name" -> name = readString(r).trim()
+                            "stream_icon" -> icon = readString(r).takeIf { it.startsWith("http") }
+                            "category_id" -> cat = readString(r)
+                            else -> r.skipValue()
+                        }
+                    }
+                    r.endObject()
+                    if (id >= 0) out += Channel(id, num, name, icon, cat)
+                    i++
+                }
+                r.endArray()
+            }
+            out.trimToSize()
+            return out
+        }
+
+        private fun readString(r: JsonReader): String = when (r.peek()) {
+            JsonToken.STRING, JsonToken.NUMBER -> r.nextString()
+            JsonToken.BOOLEAN -> r.nextBoolean().toString()
+            else -> { r.skipValue(); "" }
+        }
+
+        private fun readInt(r: JsonReader): Int? = readString(r).toDoubleOrNull()?.toInt()
 
         fun parseChannels(raw: String): List<Channel> {
             val arr = JSONArray(raw)

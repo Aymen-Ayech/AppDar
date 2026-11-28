@@ -237,7 +237,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 try {
                     val (c, s) = withContext(Dispatchers.Default) {
-                        XtreamApi.parseCategories(catFile.readText()) to XtreamApi.parseChannels(streamFile.readText())
+                        XtreamApi.parseCategories(catFile.readText()) to XtreamApi.parseChannels(streamFile)
                     }
                     applyData(c, s)
                     screen = Screen.Home
@@ -268,13 +268,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     accountInfo = withContext(Dispatchers.IO) { client.login() }
                     serverPingMs = System.currentTimeMillis() - p0
                 }.onFailure { DiagLog.error("Compte : ${it.message}") }
-                val (cj, sj) = withContext(Dispatchers.IO) { client.categoriesJson() to client.streamsJson() }
+                // Liste des chaînes : téléchargée dans un fichier temporaire puis lue en flux.
+                val tmp = File(streamFile.parentFile, "streams.json.tmp")
+                val cj = withContext(Dispatchers.IO) {
+                    val cats = client.categoriesJson()
+                    client.downloadStreams(tmp)
+                    cats
+                }
                 val (c, s) = withContext(Dispatchers.Default) {
-                    XtreamApi.parseCategories(cj) to XtreamApi.parseChannels(sj)
+                    XtreamApi.parseCategories(cj) to XtreamApi.parseChannels(tmp)
                 }
                 withContext(Dispatchers.IO) {
                     catFile.writeText(cj)
-                    streamFile.writeText(sj)
+                    if (!tmp.renameTo(streamFile)) { tmp.copyTo(streamFile, overwrite = true); tmp.delete() }
                 }
                 applyData(c, s)
                 lastRefreshAt = System.currentTimeMillis()

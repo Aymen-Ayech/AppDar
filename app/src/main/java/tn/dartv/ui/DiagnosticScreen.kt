@@ -88,6 +88,7 @@ fun DiagnosticScreen(vm: AppViewModel) {
                     "Box" to "${Build.MANUFACTURER} ${Build.MODEL}",
                     "Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
                     "Réseau" to network,
+                    "Mémoire libre" to memorySummary(context),
                     "Télécommande" to (vm.remoteUrl?.removePrefix("http://") ?: "inactive"),
                 ),
                 Modifier.weight(1f),
@@ -161,6 +162,14 @@ private fun InfoCard(title: String, rows: List<Pair<String, String>>, modifier: 
         }
     }
 }
+
+private fun memorySummary(context: Context): String = runCatching {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+    val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+    val rt = Runtime.getRuntime()
+    val app = (rt.totalMemory() - rt.freeMemory()) / 1_048_576
+    "${mi.availMem / 1_048_576} / ${mi.totalMem / 1_048_576} Mo" + (if (mi.lowMemory) " ⚠ faible" else "") + " · DarTV $app Mo"
+}.getOrDefault("—")
 
 private fun networkSummary(context: Context): String = runCatching {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager

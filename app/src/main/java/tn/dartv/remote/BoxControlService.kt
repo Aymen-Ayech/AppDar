@@ -57,6 +57,20 @@ class BoxControlService : AccessibilityService() {
 
     /** Liste des éléments visibles (textes, boutons, champs) avec leur position. */
     fun screenJson(): JSONObject {
+        // Inclut temporairement tous les éléments, uniquement pendant la lecture demandée.
+        val info = serviceInfo
+        val previous = info.flags
+        info.flags = previous or android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+        serviceInfo = info
+        try {
+            return readScreen()
+        } finally {
+            info.flags = previous
+            serviceInfo = info
+        }
+    }
+
+    private fun readScreen(): JSONObject {
         val root = rootInActiveWindow
         val nodes = ArrayList<AccessibilityNodeInfo>()
         val arr = JSONArray()
