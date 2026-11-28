@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
@@ -44,6 +46,7 @@ private val colors = darkColorScheme(
 @Composable
 fun DarTvApp(vm: AppViewModel) {
     MaterialTheme(colorScheme = colors) {
+      CompositionLocalProvider(LocalContentColor provides colors.onBackground) {
         Box(Modifier.fillMaxSize().background(Background)) {
             when (val s = vm.screen) {
                 Screen.Login -> LoginScreen(vm)
@@ -54,6 +57,7 @@ fun DarTvApp(vm: AppViewModel) {
                 is Screen.Player -> PlayerScreen(vm, s)
             }
         }
+      }
     }
 }
 

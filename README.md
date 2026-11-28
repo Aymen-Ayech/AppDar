@@ -23,3 +23,16 @@ L'APK est construit automatiquement par GitHub Actions à chaque push (`.github/
 et publié dans la release `dartv-latest`.
 
 Localement : `./gradlew assembleRelease` (Android SDK 35, JDK 17+).
+
+## Aperçu
+
+Captures générées à partir du vrai code de l'appli, avec des chaînes d'exemple
+(`ROBOLECTRIC_REPO=… ./gradlew recordRoborazziDebug`).
+
+| Accueil | Favoris |
+|---|---|
+| ![Accueil](captures/1-accueil.png) | ![Favoris](captures/2-favoris.png) |
+
+| Gérer les groupes | Lecture |
+|---|---|
+| ![Groupes](captures/3-gerer-groupes.png) | ![Lecture](captures/4-lecture.png) |

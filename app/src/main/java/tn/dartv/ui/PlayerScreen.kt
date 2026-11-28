@@ -250,7 +250,7 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
 }
 
 @Composable
-private fun Overlay(
+internal fun Overlay(
     number: Int,
     total: Int,
     name: String,

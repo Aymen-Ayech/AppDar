@@ -36,7 +36,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val streamFile = File(app.filesDir, "streams.json")
     private var api: XtreamApi? = null
 
-    var screen by mutableStateOf<Screen>(Screen.Login); private set
+    var screen by mutableStateOf<Screen>(Screen.Login); internal set
     var categories by mutableStateOf(emptyList<Category>()); private set
     var channelsByCat by mutableStateOf(emptyMap<String, List<Channel>>()); private set
     private var channelsById = emptyMap<Int, Channel>()
@@ -163,7 +163,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun applyData(cats: List<Category>, streams: List<Channel>) {
+    internal fun applyData(cats: List<Category>, streams: List<Channel>) {
         val byCat = streams.groupBy { it.categoryId }.mapValues { (_, v) -> v.sortedBy { it.num } }
         // On ignore les groupes vides.
         categories = cats.filter { byCat[it.id]?.isNotEmpty() == true }

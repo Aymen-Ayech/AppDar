@@ -1,0 +1,113 @@
+package tn.dartv.ui
+
+import android.app.Application
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.test.core.app.ApplicationProvider
+import androidx.tv.material3.MaterialTheme
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import tn.dartv.AppViewModel
+import tn.dartv.data.Category
+import tn.dartv.data.Channel
+import tn.dartv.data.EpgEntry
+
+/** Captures d'écran avec des chaînes d'exemple (aucun vrai compte). */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w960dp-h540dp-land-xhdpi", sdk = [34])
+class ScreenshotTest {
+    @get:Rule val rule = createComposeRule()
+
+    private fun sampleVm(): AppViewModel {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("dartv", 0).edit().clear().commit()
+        val vm = AppViewModel(app)
+        val cats = listOf(
+            "FR | INFO", "FR | SPORTS", "FR | CINÉMA", "TN | INFO", "TN | SPORT", "AR | FILMS",
+            "FR | GÉNÉRALISTES", "FR | ENFANTS", "UK | SPORTS", "DE | NEWS", "IT | CINEMA", "ES | GENERAL",
+        ).mapIndexed { i, n -> Category("$i", n) }
+        val names = mapOf(
+            "0" to listOf("BFM TV", "CNews", "franceinfo", "LCI", "France 24", "Euronews"),
+            "1" to listOf("beIN Sports 1", "beIN Sports 2", "RMC Sport 1", "Canal+ Sport", "Eurosport 1", "L'Équipe"),
+            "2" to listOf("Canal+ Cinéma", "OCS Max", "Ciné+ Premier", "TCM Cinéma", "Paramount Channel"),
+            "3" to listOf("Wataniya 1", "Mosaïque FM TV", "Diwan FM", "Telvza TV"),
+            "4" to listOf("Wataniya Sport", "Ettounsiya Sport", "beIN Sports AR"),
+            "5" to listOf("MBC 2", "MBC Max", "Rotana Cinema", "Rotana Classic"),
+        )
+        var id = 1
+        val streams = cats.flatMap { c ->
+            (names[c.id] ?: listOf("Chaîne A", "Chaîne B", "Chaîne C")).map { n ->
+                Channel(id, id, n, null, c.id).also { id++ }
+            }
+        }
+        vm.applyData(cats, streams)
+        vm.screen = tn.dartv.Screen.Home
+        listOf(1, 7, 8, 17, 18).forEach { vm.toggleFavorite(it) }
+        return vm
+    }
+
+    @Test fun accueil() {
+        val vm = sampleVm()
+        vm.selectedGroup = "1"
+        rule.setContent { DarTvApp(vm) }
+        rule.onRoot().captureRoboImage("../captures/1-accueil.png")
+    }
+
+    @Test fun favoris() {
+        val vm = sampleVm()
+        vm.selectedGroup = tn.dartv.FAVORITES
+        rule.setContent { DarTvApp(vm) }
+        rule.onRoot().captureRoboImage("../captures/2-favoris.png")
+    }
+
+    @Test fun gererGroupes() {
+        val vm = sampleVm()
+        vm.openGroups()
+        rule.setContent { DarTvApp(vm) }
+        rule.onRoot().captureRoboImage("../captures/3-gerer-groupes.png")
+    }
+
+    @Test fun lecture() {
+        val now = System.currentTimeMillis()
+        rule.setContent {
+            MaterialTheme {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.linearGradient(listOf(Color(0xFF1B5E20), Color(0xFF2E7D32), Color(0xFF0D3B12))),
+                    ),
+                ) {
+                    Overlay(
+                        number = 1, total = 6, name = "beIN Sports 1", icon = null, favorite = true,
+                        epg = listOf(
+                            EpgEntry("Ligue 1 : PSG – OM", now - 1_800_000, now + 3_600_000),
+                            EpgEntry("Le Club : après-match", now + 3_600_000, now + 7_200_000),
+                        ),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+        rule.onRoot().captureRoboImage("../captures/4-lecture.png")
+    }
+
+    @Test fun connexion() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("dartv", 0).edit().clear().commit()
+        val vm = AppViewModel(app)
+        rule.setContent { DarTvApp(vm) }
+        rule.onRoot().captureRoboImage("../captures/0-connexion.png")
+    }
+}
