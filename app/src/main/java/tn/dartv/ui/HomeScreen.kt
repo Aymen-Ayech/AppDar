@@ -1,5 +1,6 @@
 package tn.dartv.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,13 +14,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,180 +29,328 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Border
 import androidx.tv.material3.Card
-import androidx.tv.material3.ListItem
-import androidx.tv.material3.ListItemDefaults
+import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.Glow
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Tab as TvTab
+import androidx.tv.material3.TabRow
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 import tn.dartv.AppViewModel
-import tn.dartv.FAVORITES
+import tn.dartv.Tab
 import tn.dartv.data.Channel
+import tn.dartv.data.EpgEntry
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val SidePad = 56.dp
+private val CardShape = RoundedCornerShape(14.dp)
 
 @Composable
 fun HomeScreen(vm: AppViewModel) {
-    var showOthers by remember { mutableStateOf(vm.selectedGroup in vm.hidden) }
-    val group = vm.selectedGroup
-    val channels = vm.channelsOf(group)
-    val returnId = vm.lastPlayed
-    val returnIndex = channels.indexOfFirst { it.id == returnId }
-    val firstGroupFocus = remember { FocusRequester() }
-    val returnFocus = remember { FocusRequester() }
+    val tab = vm.selectedTab
+    val shelves = vm.shelves(tab)
 
-    LaunchedEffect(Unit) {
-        runCatching { if (returnIndex >= 0) returnFocus.requestFocus() else firstGroupFocus.requestFocus() }
-    }
+    var focused by remember { mutableStateOf<Channel?>(null) }
+    var focusedShelf by remember { mutableStateOf("") }
 
-    Row(Modifier.fillMaxSize()) {
-        // ----- Colonne des groupes -----
-        Column(
-            Modifier.width(320.dp).fillMaxHeight().background(Panel).padding(vertical = 20.dp),
-        ) {
-            Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("DarTV", style = MaterialTheme.typography.headlineMedium, color = Accent)
-                if (vm.refreshing) {
-                    Spacer(Modifier.width(12.dp))
-                    Text("mise à jour…", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
-                }
+    // Retour du lecteur : on re-sélectionne la chaîne regardée.
+    val returnShelf = shelves.indexOfFirst { it.key == vm.lastShelf }
+        .takeIf { it >= 0 && vm.lastPlayed != null }
+    val returnCard = returnShelf?.let { s -> shelves[s].channels.indexOfFirst { it.id == vm.lastPlayed } }
+        ?.takeIf { it >= 0 }
+    val initialFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) { runCatching { initialFocus.requestFocus() } }
+
+    Box(Modifier.fillMaxSize()) {
+        Backdrop(focused ?: shelves.firstOrNull()?.channels?.firstOrNull())
+
+        Column(Modifier.fillMaxSize()) {
+            TopBar(vm, tab, focusFirst = shelves.isEmpty() || tab == Tab.SETTINGS, initialFocus)
+
+            if (tab == Tab.SETTINGS) {
+                SettingsPane(vm)
+                return@Column
             }
-            Spacer(Modifier.height(12.dp))
-            LazyColumn(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                item {
-                    GroupItem(
-                        title = "★  Favoris",
-                        count = vm.favorites.size,
-                        selected = group == FAVORITES,
-                        modifier = Modifier.focusRequester(firstGroupFocus),
-                        onFocus = { vm.selectedGroup = FAVORITES },
-                    )
-                }
-                items(vm.visibleCategories, key = { it.id }) { c ->
-                    GroupItem(
-                        title = c.name,
-                        count = vm.channelsByCat[c.id]?.size ?: 0,
-                        selected = group == c.id,
-                        onFocus = { vm.selectedGroup = c.id },
-                    )
-                }
-                item { SectionLabel("Plus") }
-                item {
-                    ActionItem(
-                        (if (showOthers) "▾  " else "▸  ") + "Autres groupes (${vm.hiddenCategories.size})",
-                    ) { showOthers = !showOthers }
-                }
-                if (showOthers) {
-                    items(vm.hiddenCategories, key = { "h" + it.id }) { c ->
-                        GroupItem(
-                            title = c.name,
-                            count = vm.channelsByCat[c.id]?.size ?: 0,
-                            selected = group == c.id,
-                            dimmed = true,
-                            onFocus = { vm.selectedGroup = c.id },
-                        )
-                    }
-                }
-                item { ActionItem("⚙  Gérer les groupes") { vm.openGroups() } }
-                item { ActionItem("↻  Actualiser la liste") { vm.refresh() } }
-                item { ActionItem("⎋  Changer de compte") { vm.logout() } }
-            }
-        }
 
-        // ----- Grille des chaînes -----
-        Column(Modifier.fillMaxSize().padding(start = 28.dp, top = 24.dp, end = 28.dp)) {
-            Text(vm.groupName(group), style = MaterialTheme.typography.headlineSmall, maxLines = 1)
-            Text(
-                "OK : regarder   •   appui long sur OK : ajouter / retirer des favoris",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.Gray,
+            val first = shelves.firstOrNull { it.channels.isNotEmpty() }
+            Hero(
+                vm,
+                focused ?: first?.channels?.first(),
+                focusedShelf.ifEmpty { first?.title ?: "" },
             )
-            Spacer(Modifier.height(16.dp))
-            if (channels.isEmpty()) {
+
+            if (shelves.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        if (group == FAVORITES) "Aucun favori pour l'instant.\nFaites un appui long sur OK sur une chaîne pour l'ajouter."
-                        else "Aucune chaîne dans ce groupe.",
+                        "Aucun groupe ici.\nAffichez-en dans Réglages → Gérer les groupes.",
                         color = Color.Gray,
                     )
                 }
-            } else {
-                val gridState = rememberLazyGridState(
-                    initialFirstVisibleItemIndex = if (returnIndex >= 0) returnIndex else 0,
-                )
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(4),
-                    state = gridState,
-                    contentPadding = PaddingValues(bottom = 32.dp, top = 4.dp, start = 4.dp, end = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    itemsIndexed(channels, key = { _, ch -> ch.id }) { index, ch ->
-                        ChannelCard(
-                            channel = ch,
-                            favorite = vm.isFavorite(ch.id),
-                            modifier = if (index == returnIndex) Modifier.focusRequester(returnFocus) else Modifier,
-                            onClick = { vm.play(channels, index) },
-                            onLongClick = { vm.toggleFavorite(ch.id) },
-                        )
-                    }
+                return@Column
+            }
+
+            val columnState = rememberLazyListState(initialFirstVisibleItemIndex = returnShelf ?: 0)
+            LazyColumn(
+                state = columnState,
+                contentPadding = PaddingValues(bottom = 48.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                itemsIndexed(shelves, key = { _, s -> s.key }) { shelfIndex, shelf ->
+                    ShelfRow(
+                        title = shelf.title,
+                        channels = shelf.channels,
+                        initialIndex = if (shelfIndex == returnShelf) returnCard ?: 0 else 0,
+                        focusIndex = when {
+                            returnShelf != null -> if (shelfIndex == returnShelf) returnCard ?: 0 else -1
+                            shelfIndex == 0 -> 0
+                            else -> -1
+                        },
+                        focusRequester = initialFocus,
+                        isFavorite = vm::isFavorite,
+                        onFocus = { ch -> focused = ch; focusedShelf = shelf.title },
+                        onClick = { i -> vm.play(shelf.channels, i, shelf.key) },
+                        onLongClick = { ch -> vm.toggleFavorite(ch.id) },
+                    )
                 }
             }
         }
     }
 }
 
+/** Fond : logo de la chaîne sélectionnée, très flou, + dégradé sombre. */
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        color = Color.Gray,
-        modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp),
-    )
+private fun Backdrop(channel: Channel?) {
+    Box(Modifier.fillMaxSize()) {
+        if (channel?.icon != null) {
+            AsyncImage(
+                model = channel.icon,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().blur(80.dp).alpha(0.35f),
+            )
+        }
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.radialGradient(
+                    listOf(Accent.copy(alpha = 0.18f), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(1600f, 0f),
+                    radius = 1400f,
+                ),
+            ),
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.45f to Background.copy(alpha = 0.85f),
+                    1f to Background,
+                ),
+            ),
+        )
+    }
 }
 
 @Composable
-private fun GroupItem(
-    title: String,
-    count: Int,
-    selected: Boolean,
-    onFocus: () -> Unit,
-    modifier: Modifier = Modifier,
-    dimmed: Boolean = false,
-) {
-    ListItem(
-        selected = selected,
-        onClick = onFocus,
-        modifier = modifier.onFocusChanged { if (it.isFocused) onFocus() },
-        colors = ListItemDefaults.colors(selectedContainerColor = Accent.copy(alpha = 0.35f)),
-        headlineContent = {
+private fun TopBar(vm: AppViewModel, tab: Tab, focusFirst: Boolean, focus: FocusRequester) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = SidePad, end = SidePad, top = 22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "DarTV",
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+        )
+        Spacer(Modifier.width(36.dp))
+        TabRow(selectedTabIndex = tab.ordinal, modifier = Modifier.weight(1f)) {
+            Tab.entries.forEach { t ->
+                TvTab(
+                    selected = t == tab,
+                    onFocus = { vm.selectedTab = t },
+                    modifier = if (t == tab && focusFirst) Modifier.focusRequester(focus) else Modifier,
+                ) {
+                    Text(
+                        t.label,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
+        Clock()
+    }
+}
+
+@Composable
+private fun Clock() {
+    val fmt = remember { SimpleDateFormat("HH:mm", Locale.FRANCE) }
+    var now by remember { mutableStateOf(fmt.format(Date())) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = fmt.format(Date())
+            delay(15_000)
+        }
+    }
+    Text(now, fontSize = 22.sp, fontWeight = FontWeight.Medium, color = Color.White)
+}
+
+/** Grande zone en haut : la chaîne sélectionnée et son programme. */
+@Composable
+private fun Hero(vm: AppViewModel, channel: Channel?, shelfTitle: String) {
+    var epg by remember { mutableStateOf<List<EpgEntry>>(emptyList()) }
+    LaunchedEffect(channel?.id) {
+        epg = emptyList()
+        if (channel != null) {
+            delay(500) // on attend que l'utilisateur s'arrête sur une chaîne
+            epg = vm.loadEpg(channel.id)
+        }
+    }
+    val now = System.currentTimeMillis()
+    val current = epg.firstOrNull { now in it.start until it.end }
+    val next = current?.let { c -> epg.firstOrNull { it.start >= c.end } }
+    val hm = remember { SimpleDateFormat("HH:mm", Locale.FRANCE) }
+
+    Row(
+        Modifier.fillMaxWidth().height(200.dp).padding(horizontal = SidePad, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
             Text(
-                title,
+                shelfTitle.uppercase(),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.5.sp,
+                color = Accent,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                channel?.name ?: "",
+                fontSize = 40.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = if (dimmed) Color.Gray else Color.Unspecified,
             )
-        },
-        trailingContent = { Text("$count", style = MaterialTheme.typography.labelMedium, color = Color.Gray) },
-    )
+            Spacer(Modifier.height(10.dp))
+            if (current != null) {
+                Text(
+                    current.title,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFFE5E7EB),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(hm.format(Date(current.start)), fontSize = 13.sp, color = Color.Gray)
+                    Spacer(Modifier.width(10.dp))
+                    ProgressBar(
+                        fraction = ((now - current.start).toFloat() / (current.end - current.start)).coerceIn(0f, 1f),
+                        modifier = Modifier.width(260.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(hm.format(Date(current.end)), fontSize = 13.sp, color = Color.Gray)
+                }
+                if (next != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Ensuite · ${hm.format(Date(next.start))}  ${next.title}",
+                        fontSize = 14.sp,
+                        color = Color.Gray,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else if (channel != null) {
+                Text(
+                    "OK pour regarder  ·  appui long pour ${if (vm.isFavorite(channel.id)) "retirer des" else "ajouter aux"} favoris",
+                    fontSize = 15.sp,
+                    color = Color.Gray,
+                )
+            }
+        }
+        if (channel != null) {
+            Box(
+                Modifier
+                    .height(150.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(CardShape)
+                    .background(Color.White.copy(alpha = 0.06f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                ChannelArt(channel, big = true)
+            }
+        }
+    }
 }
 
 @Composable
-private fun ActionItem(title: String, onClick: () -> Unit) {
-    ListItem(
-        selected = false,
-        onClick = onClick,
-        headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-    )
+fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
+    Box(modifier.height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.2f))) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(Color.White))
+    }
+}
+
+@Composable
+private fun ShelfRow(
+    title: String,
+    channels: List<Channel>,
+    initialIndex: Int,
+    focusIndex: Int,
+    focusRequester: FocusRequester,
+    isFavorite: (Int) -> Boolean,
+    onFocus: (Channel) -> Unit,
+    onClick: (Int) -> Unit,
+    onLongClick: (Channel) -> Unit,
+) {
+    Column {
+        Text(
+            title,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            modifier = Modifier.padding(start = SidePad, bottom = 4.dp),
+        )
+        val rowState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+        LazyRow(
+            state = rowState,
+            contentPadding = PaddingValues(horizontal = SidePad, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
+            itemsIndexed(channels, key = { _, c -> c.id }) { i, ch ->
+                ChannelCard(
+                    channel = ch,
+                    favorite = isFavorite(ch.id),
+                    modifier = if (i == focusIndex) Modifier.focusRequester(focusRequester) else Modifier,
+                    onFocus = { onFocus(ch) },
+                    onClick = { onClick(i) },
+                    onLongClick = { onLongClick(ch) },
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -209,43 +358,127 @@ private fun ChannelCard(
     channel: Channel,
     favorite: Boolean,
     modifier: Modifier,
+    onFocus: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    Card(onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth()) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color(0xFF1C2638)),
-            contentAlignment = Alignment.Center,
+    var isFocused by remember { mutableStateOf(false) }
+    Column(Modifier.width(196.dp)) {
+        Card(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .onFocusChanged {
+                    isFocused = it.isFocused
+                    if (it.isFocused) onFocus()
+                },
+            shape = CardDefaults.shape(CardShape),
+            scale = CardDefaults.scale(focusedScale = 1.1f),
+            border = CardDefaults.border(
+                focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = CardShape),
+            ),
+            glow = CardDefaults.glow(focusedGlow = Glow(Color.White.copy(alpha = 0.35f), 20.dp)),
+            colors = CardDefaults.colors(
+                containerColor = Color(0xFF1D2331),
+                focusedContainerColor = Color(0xFF283044),
+            ),
         ) {
-            if (channel.icon != null) {
-                AsyncImage(
-                    model = channel.icon,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(14.dp),
-                )
-            } else {
-                Text(
-                    channel.name.take(2).uppercase(),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Color.Gray,
-                )
-            }
-            if (favorite) {
-                Text(
-                    "★",
-                    color = Color(0xFFFFC94D),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-                )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.Transparent)),
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                ChannelArt(channel, big = false)
+                if (favorite) {
+                    Text(
+                        "★",
+                        fontSize = 18.sp,
+                        color = Color(0xFFFFC94D),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    )
+                }
             }
         }
         Text(
             channel.name,
-            style = MaterialTheme.typography.bodyMedium,
+            fontSize = 14.sp,
+            fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (isFocused) Color.White else Color(0xFF9AA3B2),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(start = 4.dp, top = if (isFocused) 14.dp else 8.dp),
         )
+    }
+}
+
+/** Logo de la chaîne, ou ses initiales si le fournisseur n'en donne pas. */
+@Composable
+private fun ChannelArt(channel: Channel, big: Boolean) {
+    if (channel.icon != null) {
+        AsyncImage(
+            model = channel.icon,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().padding(if (big) 22.dp else 16.dp),
+        )
+    } else {
+        val initials = channel.name.split(' ', '-', '+')
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString("") { it.take(1) }
+            .uppercase()
+        Text(
+            initials,
+            fontSize = if (big) 44.sp else 30.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White.copy(alpha = 0.55f),
+        )
+    }
+}
+
+@Composable
+private fun SettingsPane(vm: AppViewModel) {
+    Column(Modifier.fillMaxSize().padding(horizontal = SidePad, vertical = 32.dp)) {
+        Text("Réglages", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text(
+            "${vm.channelCount} chaînes · ${vm.visibleCategories.size} groupes affichés · " +
+                "${vm.hiddenCategories.size} masqués (dans l'onglet Plus)",
+            fontSize = 15.sp,
+            color = Color.Gray,
+        )
+        Spacer(Modifier.height(32.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            SettingTile("☰", "Gérer les groupes", "Afficher ou masquer") { vm.openGroups() }
+            SettingTile("↻", "Actualiser", if (vm.refreshing) "Mise à jour…" else "Recharger la liste") { vm.refresh() }
+            SettingTile("⇄", "Changer de compte", "Se déconnecter") { vm.logout() }
+        }
+    }
+}
+
+@Composable
+private fun SettingTile(icon: String, title: String, subtitle: String, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.size(width = 250.dp, height = 150.dp),
+        shape = CardDefaults.shape(RoundedCornerShape(18.dp)),
+        scale = CardDefaults.scale(focusedScale = 1.06f),
+        border = CardDefaults.border(
+            focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(18.dp)),
+        ),
+        colors = CardDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.07f),
+            focusedContainerColor = Color.White.copy(alpha = 0.16f),
+        ),
+    ) {
+        Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Text(icon, fontSize = 30.sp, color = Color.White)
+            Column {
+                Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text(subtitle, fontSize = 13.sp, color = Color.Gray)
+            }
+        }
     }
 }

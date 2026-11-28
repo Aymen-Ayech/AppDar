@@ -4,6 +4,11 @@ import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -147,6 +152,7 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
         player.setMediaItem(item)
         player.prepare()
         vm.prefs.lastChannel = channel.id
+        vm.markWatched(channel.id)
     }
 
     LaunchedEffect(channel.id) {
@@ -263,70 +269,104 @@ internal fun Overlay(
     val now = System.currentTimeMillis()
     val current = epg.firstOrNull { now in it.start until it.end } ?: epg.firstOrNull()
     val next = current?.let { c -> epg.firstOrNull { it.start >= c.end } }
+    val shape = RoundedCornerShape(26.dp)
 
-    Column(
+    Box(
         modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEE000000))))
-            .padding(horizontal = 48.dp, vertical = 28.dp),
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000))))
+            .padding(horizontal = 48.dp, vertical = 32.dp),
     ) {
-        Spacer(Modifier.height(40.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                AsyncImage(
-                    model = icon,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(width = 120.dp, height = 68.dp),
-                )
-                Spacer(Modifier.width(20.dp))
+        // Carte « verre dépoli »
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Color(0xD91C1F27))
+                .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+                .padding(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(width = 160.dp, height = 90.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.07f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (icon != null) {
+                    AsyncImage(
+                        model = icon,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                    )
+                } else {
+                    Text("$number", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.6f))
+                }
             }
+            Spacer(Modifier.width(24.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("$number", style = MaterialTheme.typography.headlineSmall, color = Accent)
-                    Spacer(Modifier.width(14.dp))
                     Text(
                         name,
-                        style = MaterialTheme.typography.headlineSmall,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (favorite) {
                         Spacer(Modifier.width(10.dp))
-                        Text("★", style = MaterialTheme.typography.headlineSmall, color = Color(0xFFFFC94D))
+                        Text("★", fontSize = 24.sp, color = Color(0xFFFFC94D))
                     }
+                    Spacer(Modifier.weight(1f))
+                    Text("$number / $total", fontSize = 15.sp, color = Color.Gray)
                 }
                 if (current != null) {
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        "En cours  ${hm.format(Date(current.start))}–${hm.format(Date(current.end))}   ${current.title}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
+                        current.title,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFFE5E7EB),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(hm.format(Date(current.start)), fontSize = 13.sp, color = Color.Gray)
+                        Spacer(Modifier.width(10.dp))
+                        ProgressBar(
+                            ((now - current.start).toFloat() / (current.end - current.start)).coerceIn(0f, 1f),
+                            Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(hm.format(Date(current.end)), fontSize = 13.sp, color = Color.Gray)
+                    }
                 }
                 if (next != null) {
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        "Ensuite  ${hm.format(Date(next.start))}   ${next.title}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.LightGray,
+                        "Ensuite · ${hm.format(Date(next.start))}  ${next.title}",
+                        fontSize = 14.sp,
+                        color = Color.Gray,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                    Hint("↑ ↓  chaîne précédente / suivante")
+                    Hint("→  ${if (favorite) "retirer des" else "ajouter aux"} favoris")
+                    Hint("Retour  accueil")
+                }
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-            Hint("↑ ↓  changer de chaîne ($number/$total)")
-            Hint("→  ${if (favorite) "retirer des" else "ajouter aux"} favoris")
-            Hint("Retour  liste des chaînes")
         }
     }
 }
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, style = MaterialTheme.typography.labelMedium, color = Color.Gray)
+    Text(text, fontSize = 13.sp, color = Color(0xFF8A93A3))
 }

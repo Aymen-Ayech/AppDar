@@ -36,6 +36,11 @@ class Prefs(context: Context) {
         get() = sp.getString("favs", "")!!.split(',').mapNotNull { it.toIntOrNull() }
         set(v) = sp.edit().putString("favs", v.joinToString(",")).apply()
 
+    /** Chaînes récemment regardées (la plus récente d'abord). */
+    var recent: List<Int>
+        get() = sp.getString("recent", "")!!.split(',').mapNotNull { it.toIntOrNull() }
+        set(v) = sp.edit().putString("recent", v.take(15).joinToString(",")).apply()
+
     var lastChannel: Int
         get() = sp.getInt("last", -1)
         set(v) = sp.edit().putInt("last", v).apply()

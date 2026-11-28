@@ -49,6 +49,13 @@ object GroupRules {
     fun isDefaultVisible(name: String) =
         !isAdult(name) && country(name) != null && topic(name) != null
 
+    /** Nom lisible : « France · Info » quand on reconnaît pays et thème. */
+    fun prettyName(name: String): String {
+        val c = when (country(name)) { 0 -> "France"; 1 -> "Tunisie / arabe"; else -> null }
+        val t = when (topic(name)) { 0 -> "Info"; 1 -> "Sport"; 2 -> "Films"; else -> null }
+        return if (c != null && t != null) "$c · $t" else name
+    }
+
     /** Ordre d'affichage : Info → Sport → Films, France avant Tunisie/arabe. */
     fun rank(name: String): Int {
         val t = topic(name) ?: 9

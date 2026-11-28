@@ -28,6 +28,14 @@ sealed interface Screen {
 }
 
 const val FAVORITES = "__fav__"
+const val RECENT = "__recent__"
+
+enum class Tab(val label: String) {
+    HOME("Accueil"), INFO("Info"), SPORT("Sport"), FILMS("Films"), MORE("Plus"), SETTINGS("Réglages")
+}
+
+/** Une rangée horizontale de chaînes. */
+data class Shelf(val key: String, val title: String, val channels: List<Channel>)
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -42,14 +50,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var channelsById = emptyMap<Int, Channel>()
     var hidden by mutableStateOf(prefs.hidden); private set
     var favorites by mutableStateOf(prefs.favorites); private set
+    var recent by mutableStateOf(prefs.recent); private set
     var refreshing by mutableStateOf(false); private set
     var loggingIn by mutableStateOf(false); private set
     var loginError by mutableStateOf<String?>(null); private set
 
-    /** Groupe sélectionné dans la colonne de gauche (conservé en revenant du lecteur). */
-    var selectedGroup by mutableStateOf(FAVORITES)
-    /** Chaîne à re-sélectionner en revenant du lecteur. */
+    /** Onglet affiché (conservé en revenant du lecteur). */
+    var selectedTab by mutableStateOf(Tab.HOME)
+    /** Chaîne et rangée à re-sélectionner en revenant du lecteur. */
     var lastPlayed by mutableStateOf<Int?>(null); private set
+    var lastShelf by mutableStateOf<String?>(null); private set
 
     init {
         prefs.account?.let {
@@ -67,11 +77,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun favoriteChannels(): List<Channel> = favorites.mapNotNull { channelsById[it] }
 
-    fun channelsOf(group: String): List<Channel> =
-        if (group == FAVORITES) favoriteChannels() else channelsByCat[group].orEmpty()
+    fun recentChannels(): List<Channel> = recent.mapNotNull { channelsById[it] }
 
-    fun groupName(group: String): String =
-        if (group == FAVORITES) "Favoris" else categories.firstOrNull { it.id == group }?.name ?: ""
+    private fun shelfOf(c: Category, hiddenTag: Boolean = false) = Shelf(
+        c.id,
+        GroupRules.prettyName(c.name) + if (hiddenTag) "  ·  masqué" else "",
+        channelsByCat[c.id].orEmpty(),
+    )
+
+    fun shelves(tab: Tab): List<Shelf> = when (tab) {
+        Tab.HOME -> buildList {
+            favoriteChannels().takeIf { it.isNotEmpty() }?.let { add(Shelf(FAVORITES, "Favoris", it)) }
+            recentChannels().takeIf { it.isNotEmpty() }?.let { add(Shelf(RECENT, "Regardées récemment", it)) }
+            visibleCategories.forEach { add(shelfOf(it)) }
+        }
+        Tab.INFO -> visibleCategories.filter { GroupRules.topic(it.name) == 0 }.map { shelfOf(it) }
+        Tab.SPORT -> visibleCategories.filter { GroupRules.topic(it.name) == 1 }.map { shelfOf(it) }
+        Tab.FILMS -> visibleCategories.filter { GroupRules.topic(it.name) == 2 }.map { shelfOf(it) }
+        Tab.MORE -> visibleCategories.filter { GroupRules.topic(it.name) == null }.map { shelfOf(it) } +
+            hiddenCategories.map { shelfOf(it, hiddenTag = true) }
+        Tab.SETTINGS -> emptyList()
+    }
+
+    val channelCount: Int get() = channelsById.size
 
     // ---------- Connexion ----------
 
@@ -110,7 +138,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         channelsById = emptyMap()
         hidden = emptySet()
         favorites = emptyList()
-        selectedGroup = FAVORITES
+        recent = emptyList()
+        selectedTab = Tab.HOME
         screen = Screen.Login
     }
 
@@ -182,10 +211,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             prefs.hidden = h
             prefs.known = known + newCats.map { it.id }
         }
-        if (selectedGroup != FAVORITES && categories.none { it.id == selectedGroup }) selectedGroup = FAVORITES
-        if (selectedGroup == FAVORITES && favorites.isEmpty()) {
-            visibleCategories.firstOrNull()?.let { selectedGroup = it.id }
-        }
     }
 
     // ---------- Groupes & favoris ----------
@@ -209,9 +234,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Navigation ----------
 
-    fun play(channels: List<Channel>, index: Int) {
+    fun play(channels: List<Channel>, index: Int, shelfKey: String? = null) {
         if (channels.isEmpty()) return
+        lastShelf = shelfKey
         screen = Screen.Player(channels, index.coerceIn(channels.indices))
+    }
+
+    fun markWatched(id: Int) {
+        recent = (listOf(id) + recent.filter { it != id }).take(15)
+        prefs.recent = recent
     }
 
     fun closePlayer(lastChannelId: Int) {

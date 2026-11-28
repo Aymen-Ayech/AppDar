@@ -9,7 +9,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.requestFocus
 import androidx.test.core.app.ApplicationProvider
 import androidx.tv.material3.MaterialTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -61,16 +63,26 @@ class ScreenshotTest {
 
     @Test fun accueil() {
         val vm = sampleVm()
-        vm.selectedGroup = "1"
         rule.setContent { DarTvApp(vm) }
+        rule.onAllNodes(hasClickAction())[7].requestFocus() // 2e carte de la 1re rangée
+        rule.waitForIdle()
         rule.onRoot().captureRoboImage("../captures/1-accueil.png")
     }
 
-    @Test fun favoris() {
+    @Test fun sport() {
         val vm = sampleVm()
-        vm.selectedGroup = tn.dartv.FAVORITES
+        vm.selectedTab = tn.dartv.Tab.SPORT
         rule.setContent { DarTvApp(vm) }
-        rule.onRoot().captureRoboImage("../captures/2-favoris.png")
+        rule.onAllNodes(hasClickAction())[6].requestFocus()
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("../captures/2-sport.png")
+    }
+
+    @Test fun reglages() {
+        val vm = sampleVm()
+        vm.selectedTab = tn.dartv.Tab.SETTINGS
+        rule.setContent { DarTvApp(vm) }
+        rule.onRoot().captureRoboImage("../captures/5-reglages.png")
     }
 
     @Test fun gererGroupes() {

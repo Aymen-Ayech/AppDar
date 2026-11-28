@@ -2,8 +2,9 @@
 
 Lecteur IPTV (Xtream Codes) simple et rapide pour Android TV / Google TV (ex. Xiaomi TV Box S).
 
+- Interface façon Apple TV : onglets Accueil, Info, Sport, Films, Plus, Réglages ; grande vignette de la chaîne sélectionnée avec le programme en cours ; rangées de chaînes.
 - Au premier lancement, on ne voit que **France + Tunisie/arabe** dans les groupes **Info, Sport et Films** (dans cet ordre).
-- Les autres groupes ne sont **jamais supprimés**, seulement masqués : ils restent dans **« Autres groupes »** et se gèrent dans **« Gérer les groupes »**.
+- Les autres groupes ne sont **jamais supprimés**, seulement masqués : ils restent dans l'onglet **Plus** et se gèrent dans **Réglages → Gérer les groupes**.
 - **Favoris** : appui long sur OK sur une chaîne (ou → pendant la lecture).
 - **Lecture** : ↑/↓ pour changer de chaîne, OK pour le bandeau (programme en cours et suivant), Retour pour la liste.
 - Les identifiants sont saisis **sur la box** et ne sont stockés que dans l'appli. Ils ne sont pas dans ce dépôt.
@@ -29,10 +30,10 @@ Localement : `./gradlew assembleRelease` (Android SDK 35, JDK 17+).
 Captures générées à partir du vrai code de l'appli, avec des chaînes d'exemple
 (`ROBOLECTRIC_REPO=… ./gradlew recordRoborazziDebug`).
 
-| Accueil | Favoris |
+| Accueil | Onglet Sport |
 |---|---|
-| ![Accueil](captures/1-accueil.png) | ![Favoris](captures/2-favoris.png) |
+| ![Accueil](captures/1-accueil.png) | ![Sport](captures/2-sport.png) |
 
-| Gérer les groupes | Lecture |
+| Réglages | Lecture |
 |---|---|
-| ![Groupes](captures/3-gerer-groupes.png) | ![Lecture](captures/4-lecture.png) |
+| ![Réglages](captures/5-reglages.png) | ![Lecture](captures/4-lecture.png) |
