@@ -480,8 +480,8 @@ private fun SettingsPane(vm: AppViewModel) {
             SettingTile(
                 "📱",
                 "Télécommande téléphone",
-                vm.remoteUrl?.let { "${it.removePrefix("http://")}  ·  code ${vm.prefs.remotePin}" } ?: "Inactive (pas de Wi-Fi ?)",
-            ) { }
+                if (vm.remoteUrl != null) "OK : afficher le QR code et le code" else "Inactive (pas de Wi-Fi ?)",
+            ) { vm.openRemoteInfo() }
         }
         item {
             val ctx = androidx.compose.ui.platform.LocalContext.current

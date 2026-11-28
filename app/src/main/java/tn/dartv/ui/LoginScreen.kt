@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
@@ -74,13 +77,13 @@ fun LoginScreen(vm: AppViewModel) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("DarTV", style = MaterialTheme.typography.displayMedium, color = Accent)
+        Text("DarTV", style = MaterialTheme.typography.displaySmall, color = Accent)
         Text(
             "Connectez votre compte IPTV (Xtream Codes)",
             style = MaterialTheme.typography.titleMedium,
             color = Color.LightGray,
         )
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(14.dp))
 
         OutlinedTextField(
             value = server, onValueChange = { server = it },
@@ -90,7 +93,7 @@ fun LoginScreen(vm: AppViewModel) {
             keyboardActions = next,
             modifier = fieldMod.focusRequester(first).then(target("Serveur", false, { server }, { server = it })),
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = user, onValueChange = { user = it },
             label = { androidx.compose.material3.Text("Nom d'utilisateur") },
@@ -99,7 +102,7 @@ fun LoginScreen(vm: AppViewModel) {
             keyboardActions = next,
             modifier = fieldMod.then(target("Nom d'utilisateur", false, { user }, { user = it })),
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = pass, onValueChange = { pass = it },
             label = { androidx.compose.material3.Text("Mot de passe") },
@@ -109,7 +112,7 @@ fun LoginScreen(vm: AppViewModel) {
             keyboardActions = KeyboardActions(onDone = { vm.login(server, user, pass) }),
             modifier = fieldMod.then(target("Mot de passe", true, { pass }, { pass = it })),
         )
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(14.dp))
         Button(onClick = { vm.login(server, user, pass) }, enabled = !vm.loggingIn) {
             Text(if (vm.loggingIn) "Connexion…" else "Se connecter")
         }
@@ -117,10 +120,23 @@ fun LoginScreen(vm: AppViewModel) {
             Spacer(Modifier.height(16.dp))
             Text(it, color = Accent, style = MaterialTheme.typography.titleSmall)
         }
+        vm.remoteUrl?.let { url ->
+            Spacer(Modifier.height(16.dp))
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier.size(120.dp).background(Color.White, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(8.dp),
+                ) { QrCode("$url/?pin=${vm.prefs.remotePin}", Modifier.fillMaxSize()) }
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(url.removePrefix("http://"), style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text("code ${vm.prefs.remotePin.chunked(3).joinToString(" ")}", style = MaterialTheme.typography.titleLarge, color = Accent)
+                }
+            }
+        }
         Spacer(Modifier.height(24.dp))
         Text(
             "Vos identifiants restent uniquement sur cette box." +
-                (vm.remoteUrl?.let { "\nPlus simple : saisissez-les depuis votre téléphone sur ${it.removePrefix("http://")} (code ${vm.prefs.remotePin})." } ?: ""),
+                (vm.remoteUrl?.let { "\nPlus simple : scannez le QR code ci-dessous avec votre téléphone (même Wi-Fi)." } ?: ""),
             style = MaterialTheme.typography.bodySmall,
             color = Color.Gray,
         )

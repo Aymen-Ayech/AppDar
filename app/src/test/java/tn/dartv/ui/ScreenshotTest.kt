@@ -117,6 +117,23 @@ class ScreenshotTest {
         rule.onRoot().captureRoboImage("../captures/7-guide.png")
     }
 
+    @Test fun telecommandeQr() {
+        val vm = sampleVm()
+        vm.remoteUrl = "http://192.168.1.25:8080"
+        vm.openRemoteInfo()
+        rule.setContent { DarTvApp(vm) }
+        rule.onRoot().captureRoboImage("../captures/10-telecommande-qr.png")
+    }
+
+    @Test fun connexionAvecQr() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("dartv", 0).edit().clear().commit()
+        val vm = AppViewModel(app)
+        vm.remoteUrl = "http://192.168.1.25:8080"
+        rule.setContent { DarTvApp(vm) }
+        rule.onRoot().captureRoboImage("../captures/0-connexion.png")
+    }
+
     @Test fun modeDeveloppeur() {
         val vm = sampleVm()
         vm.openSystemCheck()
@@ -158,11 +175,4 @@ class ScreenshotTest {
         rule.onRoot().captureRoboImage("../captures/4-lecture.png")
     }
 
-    @Test fun connexion() {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        app.getSharedPreferences("dartv", 0).edit().clear().commit()
-        val vm = AppViewModel(app)
-        rule.setContent { DarTvApp(vm) }
-        rule.onRoot().captureRoboImage("../captures/0-connexion.png")
-    }
 }

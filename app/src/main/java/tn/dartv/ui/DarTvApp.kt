@@ -56,6 +56,7 @@ fun DarTvApp(vm: AppViewModel) {
                 Screen.Groups -> GroupsScreen(vm)
                 Screen.Diagnostic -> DiagnosticScreen(vm)
                 Screen.SystemCheck -> SystemCheckScreen(vm)
+                Screen.RemoteInfo -> RemoteInfoScreen(vm)
                 is Screen.Player -> PlayerScreen(vm, s)
             }
         }

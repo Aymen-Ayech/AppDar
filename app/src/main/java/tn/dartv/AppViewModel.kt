@@ -32,6 +32,7 @@ sealed interface Screen {
     data object Groups : Screen
     data object Diagnostic : Screen
     data object SystemCheck : Screen
+    data object RemoteInfo : Screen
     data class Player(val channels: List<Channel>, val index: Int) : Screen
 }
 
@@ -357,7 +358,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     } else null
 
     fun goToTab(t: Tab) {
-        if (screen is Screen.Player || screen == Screen.Groups || screen == Screen.Diagnostic || screen == Screen.SystemCheck) {
+        if (screen is Screen.Player || screen == Screen.Groups || screen == Screen.Diagnostic || screen == Screen.SystemCheck || screen == Screen.RemoteInfo) {
             nowPlaying = null
             screen = Screen.Home
         }
@@ -404,6 +405,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openGroups() { screen = Screen.Groups }
     fun openDiagnostic() { screen = Screen.Diagnostic }
     fun openSystemCheck() { screen = Screen.SystemCheck }
+    fun openRemoteInfo() { screen = Screen.RemoteInfo }
     fun closeDiagnostic() { screen = Screen.Home }
 
     fun toggleAutoResume() {

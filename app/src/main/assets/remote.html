@@ -135,6 +135,13 @@
 const $ = (id) => document.getElementById(id);
 let pin = '';
 try { pin = localStorage.getItem('dartvPin') || ''; } catch (e) {}
+// QR code scanné sur la télé : le code est dans l'adresse → on le mémorise puis on l'efface de l'adresse.
+const qp = new URLSearchParams(location.search).get('pin');
+if (qp) {
+  pin = qp;
+  try { localStorage.setItem('dartvPin', qp); } catch (e) {}
+  history.replaceState(null, '', location.pathname);
+}
 
 async function api(path, method = 'GET') {
   const r = await fetch(path, { method, headers: { 'X-Pin': pin } });
