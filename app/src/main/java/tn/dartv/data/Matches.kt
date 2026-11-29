@@ -25,7 +25,7 @@ object Matches {
 
     // Autres sports et émissions autour du match (pas un match en direct).
     private val excluded = Regex(
-        "\\b(BASKET\\w*|NBA|HAND\\w*|STARLIGUE|RUGBY|TOP 14|TENNIS|NFL|VOLLEY\\w*|HOCKEY|NHL|FORMULE ?1|F1|MOTO ?GP|GOLF|BOXE|UFC|MMA|" +
+        "\\b(BASKET\\w*|NBA|EUROLEAGUE|EUROCUP|BETCLIC|HAND\\w*|STARLIGUE|RUGBY|TOP 14|TENNIS|NFL|VOLLEY\\w*|HOCKEY|NHL|FORMULE ?1|F1|MOTO ?GP|GOLF|BOXE|UFC|MMA|" +
             "CYCLISME|SNOOKER|DARTS|FLECHETTES|WWE|CATCH|NATATION|ATHLETISME|SKI|BIATHLON|CRICKET|BASEBALL|MLB|PADEL|E-?SPORT|" +
             "MAGAZINE|RESUME|RESUMES|REPLAY|HIGHLIGHTS|REDIFFUSION|DIFFERE|AVANT-MATCH|AVANT MATCH|APRES-MATCH|APRES MATCH|DEBRIEF|" +
             "PLATEAU|TALK|JOURNAL|BEST OF|DOCUMENTAIRE)\\b|إعادة|ملخص|كرة السلة|كرة اليد|التنس",
@@ -54,16 +54,31 @@ object Matches {
             competition = t.substring(0, colon).trim()
             t = t.substring(colon + 1).trim()
         }
-        val parts = t.split(separator)
-        if (parts.size < 2) return null
-        val home = parts[0].trim()
-        val away = parts[1].trim()
-        // Un troisième morceau est en général la compétition (« PSG - OM - Ligue 1 »).
-        if (parts.size == 3 && competition == null) competition = parts[2].trim()
-        if (parts.size > 3) return null
+        val home: String
+        val away: String
+        val versus = strong.find(t)
+        if (versus != null) {
+            // « Arsenal vs Manchester City - English Premier League 2026/2027 - Week 1 » (beIN arabe) :
+            // « vs » sépare les équipes, les « - » qui suivent donnent la compétition.
+            home = t.substring(0, versus.range.first).trim()
+            val rest = t.substring(versus.range.last + 1).split(dash)
+            away = rest[0].trim()
+            if (competition == null && rest.size > 1) competition = rest[1].replace(season, "").trim()
+        } else {
+            val parts = t.split(separator)
+            if (parts.size < 2 || parts.size > 3) return null
+            home = parts[0].trim()
+            away = parts[1].trim()
+            // Un troisième morceau est en général la compétition (« PSG - OM - Ligue 1 »).
+            if (parts.size == 3 && competition == null) competition = parts[2].trim()
+        }
         if (!looksLikeTeam(home) || !looksLikeTeam(away)) return null
         return Teams(home, away, competition?.takeIf { it.isNotBlank() && it.length <= 40 })
     }
+
+    private val strong = Regex("\\s+(?:VS\\.?|V|X|×|CONTRE|ضد)\\s+", RegexOption.IGNORE_CASE)
+    private val dash = Regex("\\s+[-–—]\\s+")
+    private val season = Regex("\\s*\\b\\d{4}\\s*/\\s*\\d{2,4}\\b")
 
     private fun looksLikeTeam(s: String) =
         s.length in 2..32 && letter.containsMatchIn(s) && s.split(' ').size <= 5 && !s.first().isDigit()

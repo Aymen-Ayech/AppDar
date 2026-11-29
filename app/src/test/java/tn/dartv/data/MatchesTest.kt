@@ -15,6 +15,16 @@ class MatchesTest {
         assertEquals(Matches.Teams("Lens", "Lille", null), Matches.parse("Direct : Lens - Lille"))
         assertEquals(Matches.Teams("الهلال", "النصر", null), Matches.parse("الهلال × النصر"))
         assertEquals("Premier League", Matches.parse("Arsenal - Chelsea - Premier League")?.competition)
+        // Programme des beIN arabes.
+        assertEquals(
+            Matches.Teams("Arsenal", "Manchester City", "English Premier League"),
+            Matches.parse("Arsenal vs Manchester City - English Premier League 2026/2027 - Week 1"),
+        )
+        assertEquals(
+            Matches.Teams("PSG", "Lorient", "French Ligue 1"),
+            Matches.parse("PSG vs Lorient - French Ligue 1 2026/2027 - Week 12"),
+        )
+        assertNull(Matches.parse("UEFA UCL  Magazine 2026/2027 -MD5 Review"))
     }
 
     @Test fun ignoresShowsAndOtherSports() {
