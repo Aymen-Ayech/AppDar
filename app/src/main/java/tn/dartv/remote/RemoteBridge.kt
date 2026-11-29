@@ -150,6 +150,23 @@ class RemoteBridge(private val ctx: Context) : RemoteServer.Api {
             }
             // Hors du thread principal : la recherche ne doit pas figer l'écran.
             "/api/search" -> RemoteServer.Response.json(search(vm, query["q"].orEmpty()).toString())
+            // Diagnostic : programme brut d'une chaîne, et matchs du jour trouvés.
+            "/api/epg" -> {
+                val id = query["id"]?.toIntOrNull()
+                if (id == null) err(400, "Paramètre id manquant")
+                else RemoteServer.Response.json(runCatching { vm.rawEpg(id) }.getOrElse { JSONObject().put("error", it.message) }.toString())
+            }
+            "/api/matches" -> RemoteServer.Response.json(onMain {
+                JSONArray().apply {
+                    vm.matches.forEach { m ->
+                        put(
+                            JSONObject().put("home", m.home).put("away", m.away).put("competition", m.competition)
+                                .put("start", m.start / 1000).put("end", m.end / 1000)
+                                .put("channels", JSONArray().apply { m.channels.forEach { put(JSONObject().put("id", it.id).put("name", it.name)) } }),
+                        )
+                    }
+                }
+            }.toString())
             "/api/favorites" -> RemoteServer.Response.json(onMain { channels(vm, vm.favoriteChannels()) }.toString())
             "/api/recent" -> RemoteServer.Response.json(onMain { channels(vm, vm.recentChannels()) }.toString())
             "/api/play" -> {

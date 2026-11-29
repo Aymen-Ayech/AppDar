@@ -545,6 +545,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun streamUrl(ch: Channel, ext: String): String = api?.streamUrl(ch.id, ext) ?: ""
 
+    /** Programme brut (diagnostic, télécommande web). Appelé hors du thread principal. */
+    fun rawEpg(id: Int): org.json.JSONObject = api?.rawShortEpg(id) ?: org.json.JSONObject()
+
     suspend fun loadEpg(id: Int): List<EpgEntry> = withContext(Dispatchers.IO) {
         runCatching { api?.shortEpg(id) }.getOrNull().orEmpty()
     }

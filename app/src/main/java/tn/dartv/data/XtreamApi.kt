@@ -141,6 +141,36 @@ class XtreamApi(private val account: Account) {
         }
     }
 
+    /**
+     * Programme brut d'une chaîne, pour le diagnostic : heures en texte et horodatages tels que
+     * reçus, plus l'heure et le fuseau du serveur (jamais l'identifiant ni le mot de passe).
+     */
+    fun rawShortEpg(streamId: Int, limit: Int = 8): JSONObject {
+        val arr = JSONObject(fetch(apiUrl("get_short_epg", "&stream_id=$streamId&limit=$limit"))).optJSONArray("epg_listings") ?: JSONArray()
+        val list = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            list.put(
+                JSONObject()
+                    .put("title", decode(o.optString("title")))
+                    .put("start", o.optString("start"))
+                    .put("end", o.optString("end"))
+                    .put("start_timestamp", o.optString("start_timestamp"))
+                    .put("stop_timestamp", o.optString("stop_timestamp"))
+                    .put("epg_id", o.optString("epg_id"))
+                    .put("channel_id", o.optString("channel_id")),
+            )
+        }
+        val server = runCatching { JSONObject(fetch(apiUrl(null))).optJSONObject("server_info") }.getOrNull()
+        return JSONObject()
+            .put("box_now", System.currentTimeMillis() / 1000)
+            .put("box_timezone", java.util.TimeZone.getDefault().id)
+            .put("server_timezone", server?.optString("timezone"))
+            .put("server_time_now", server?.optString("time_now"))
+            .put("server_timestamp_now", server?.optString("timestamp_now"))
+            .put("listings", list)
+    }
+
     fun streamUrl(id: Int, ext: String) =
         "${account.base}/live/${account.username}/${account.password}/$id.$ext"
 

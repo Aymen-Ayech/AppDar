@@ -240,11 +240,14 @@ private fun Hero(vm: AppViewModel, channel: Channel?, shelfTitle: String) {
         if (channel != null) {
             delay(500) // on attend que l'utilisateur s'arrête sur une chaîne
             epg = vm.loadEpg(channel.id)
+            // Pas de programme pour cette version (souvent la 4K) : celui d'une autre version.
+            if (epg.isEmpty()) vm.requestEpg(channel.id)
         }
     }
+    val shown = epg.ifEmpty { channel?.let { vm.epgCache[it.id] }.orEmpty() }
     val now = System.currentTimeMillis()
-    val current = epg.firstOrNull { now in it.start until it.end }
-    val next = current?.let { c -> epg.firstOrNull { it.start >= c.end } }
+    val current = shown.firstOrNull { now in it.start until it.end }
+    val next = current?.let { c -> shown.firstOrNull { it.start >= c.end } }
     val hm = remember { SimpleDateFormat("HH:mm", Locale.FRANCE) }
 
     Row(
