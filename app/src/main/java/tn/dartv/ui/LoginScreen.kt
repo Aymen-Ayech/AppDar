@@ -40,12 +40,15 @@ import tn.dartv.AppViewModel
 
 @Composable
 fun LoginScreen(vm: AppViewModel) {
-    var server by rememberSaveable { mutableStateOf("http://") }
-    var user by rememberSaveable { mutableStateOf("") }
-    var pass by rememberSaveable { mutableStateOf("") }
+    // Après « Changer de compte », le compte précédent est pré-rempli : un appui suffit pour revenir.
+    val prev = remember { vm.prefs.previousAccount }
+    var server by rememberSaveable { mutableStateOf(prev?.server ?: "http://") }
+    var user by rememberSaveable { mutableStateOf(prev?.username ?: "") }
+    var pass by rememberSaveable { mutableStateOf(prev?.password ?: "") }
     val focusManager = LocalFocusManager.current
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    val connect = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { (if (prev != null) connect else first).requestFocus() } }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = Color.White,
@@ -113,8 +116,16 @@ fun LoginScreen(vm: AppViewModel) {
             modifier = fieldMod.then(target("Mot de passe", true, { pass }, { pass = it })),
         )
         Spacer(Modifier.height(14.dp))
-        Button(onClick = { vm.login(server, user, pass) }, enabled = !vm.loggingIn) {
+        Button(onClick = { vm.login(server, user, pass) }, enabled = !vm.loggingIn, modifier = Modifier.focusRequester(connect)) {
             Text(if (vm.loggingIn) "Connexion…" else "Se connecter")
+        }
+        if (prev != null && vm.loginError == null && !vm.loggingIn) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Compte précédent pré-rempli : appuyez sur OK pour vous reconnecter.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.LightGray,
+            )
         }
         vm.loginError?.let {
             Spacer(Modifier.height(16.dp))

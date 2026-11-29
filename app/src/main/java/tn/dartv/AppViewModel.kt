@@ -61,7 +61,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val streamFile = File(app.filesDir, "streams.json")
     private var api: XtreamApi? = null
 
-    var screen by mutableStateOf<Screen>(Screen.Login); internal set
+    // Compte déjà enregistré : écran de chargement pendant la lecture de la liste en cache,
+    // et non plus l'écran de connexion (qui restait affiché plusieurs secondes à chaque ouverture).
+    var screen by mutableStateOf<Screen>(if (prefs.account != null) Screen.Loading else Screen.Login); internal set
     var categories by mutableStateOf(emptyList<Category>()); private set
     var channelsByCat by mutableStateOf(emptyMap<String, List<Channel>>()); private set
     private var channelsById = emptyMap<Int, Channel>()
@@ -230,7 +232,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun logout() {
-        prefs.clearAll()
+        prefs.logout()
         catFile.delete()
         streamFile.delete()
         api = null

@@ -71,5 +71,28 @@ class Prefs(context: Context) {
             ?: (100_000 + java.security.SecureRandom().nextInt(900_000)).toString()
                 .also { sp.edit().putString("remotePin", it).apply() }
 
-    fun clearAll() = sp.edit().clear().apply()
+    /** Dernier compte utilisé avant « Changer de compte » : pré-rempli sur l'écran de connexion. */
+    val previousAccount: Account?
+        get() {
+            val server = sp.getString("prevServer", null) ?: return null
+            return Account(server, sp.getString("prevUser", "")!!, sp.getString("prevPass", "")!!)
+        }
+
+    /**
+     * Déconnexion : efface la liste et les préférences du compte, mais garde le compte
+     * de côté pour pouvoir se reconnecter d'un appui, ainsi que le code de la télécommande
+     * et l'affichage choisi.
+     */
+    fun logout() {
+        val acc = account
+        val pin = sp.getString("remotePin", null)
+        val light = lightMode
+        sp.edit().clear().apply {
+            if (acc != null) {
+                putString("prevServer", acc.server); putString("prevUser", acc.username); putString("prevPass", acc.password)
+            }
+            if (pin != null) putString("remotePin", pin)
+            putBoolean("lightMode", light)
+        }.apply()
+    }
 }

@@ -14,7 +14,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -98,7 +101,12 @@ fun ErrorScreen(message: String, onRetry: () -> Unit, onLogout: () -> Unit) {
         Row {
             Button(onClick = onRetry, modifier = Modifier.focusRequester(focus)) { Text("Réessayer") }
             Spacer(Modifier.width(16.dp))
-            Button(onClick = onLogout) { Text("Changer de compte") }
+            // Deux appuis nécessaires, comme dans les Réglages.
+            var confirm by remember { mutableStateOf(false) }
+            LaunchedEffect(confirm) { if (confirm) { kotlinx.coroutines.delay(5_000); confirm = false } }
+            Button(onClick = { if (confirm) onLogout() else confirm = true }) {
+                Text(if (confirm) "Appuyez encore pour confirmer" else "Changer de compte")
+            }
         }
     }
 }

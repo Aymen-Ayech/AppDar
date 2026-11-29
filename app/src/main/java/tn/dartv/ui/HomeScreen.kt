@@ -534,7 +534,16 @@ private fun SettingsPane(vm: AppViewModel) {
         item { SettingTile("↻", "Actualiser", if (vm.refreshing) "Mise à jour…" else "Recharger la liste") { vm.refresh() } }
         item { SettingTile("ⓘ", "Diagnostic", "Infos et erreurs") { vm.openDiagnostic() } }
         item { SettingTile("🔧", "Mode développeur", "Pourquoi il ne s'active pas ?") { vm.openSystemCheck() } }
-        item { SettingTile("⇄", "Changer de compte", "Se déconnecter") { vm.logout() } }
+        item {
+            // Deux appuis nécessaires : un appui par erreur ne déconnecte plus.
+            var confirm by remember { mutableStateOf(false) }
+            LaunchedEffect(confirm) { if (confirm) { kotlinx.coroutines.delay(5_000); confirm = false } }
+            SettingTile(
+                "⇄",
+                "Changer de compte",
+                if (confirm) "Appuyez encore pour vous déconnecter" else "Se déconnecter",
+            ) { if (confirm) vm.logout() else confirm = true }
+        }
     }
 }
 
