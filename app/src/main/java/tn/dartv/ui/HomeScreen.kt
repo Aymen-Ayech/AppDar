@@ -78,6 +78,8 @@ fun HomeScreen(vm: AppViewModel) {
     val initialFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) { runCatching { initialFocus.requestFocus() } }
+    // Onglet Sport : on cherche les matchs du jour dans le programme (au plus toutes les 10 min).
+    LaunchedEffect(tab) { if (tab == Tab.SPORT) vm.scanMatches() }
 
     Box(Modifier.fillMaxSize()) {
         Backdrop()
@@ -108,12 +110,20 @@ fun HomeScreen(vm: AppViewModel) {
                 return@Column
             }
 
-            val columnState = rememberLazyListState(initialFirstVisibleItemIndex = returnShelf ?: 0)
+            val withMatches = tab == Tab.SPORT
+            val columnState = rememberLazyListState(
+                initialFirstVisibleItemIndex = returnShelf?.let { it + if (withMatches) 1 else 0 } ?: 0,
+            )
             LazyColumn(
                 state = columnState,
                 contentPadding = PaddingValues(bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (withMatches) {
+                    item(key = "__matches__") {
+                        MatchesRow(vm) { ch -> focused.value = ch; focusedShelf.value = "Matchs du jour" }
+                    }
+                }
                 itemsIndexed(shelves, key = { _, s -> s.key }) { shelfIndex, shelf ->
                     ShelfRow(
                         title = shelf.title,

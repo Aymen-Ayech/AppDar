@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -20,6 +21,7 @@ import tn.dartv.data.Category
 import tn.dartv.data.Channel
 import tn.dartv.data.EpgEntry
 import tn.dartv.data.GroupRules
+import tn.dartv.data.Matches
 import tn.dartv.data.Prefs
 import tn.dartv.data.Sections
 import tn.dartv.data.Updater
@@ -579,6 +581,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             epgCache[id] = list
             epgFetchedAt[id] = System.currentTimeMillis()
             epgLoading.remove(id)
+        }
+    }
+
+    // ---------- Matchs du jour ----------
+    var matches by mutableStateOf<List<Matches.Match>>(emptyList()); private set
+    var matchesScanning by mutableStateOf(false); private set
+    private var matchesAt = 0L
+
+    /**
+     * Lit le programme des chaînes de sport (onglet Sport ouvert) et en tire les matchs du jour.
+     * Au plus une fois toutes les 10 minutes ; rien ne tourne pendant la lecture d'une chaîne.
+     */
+    fun scanMatches() {
+        val t0 = System.currentTimeMillis()
+        if (matchesScanning || t0 - matchesAt < 10 * 60_000L) return
+        val rows = sectionRows.value
+        val chans = listOf("s_fr_sport", "s_canal", "s_ar_sport")
+            .flatMap { rows[it].orEmpty() }
+            .distinctBy { it.id }
+            .take(150)
+        if (chans.isEmpty()) return
+        matchesScanning = true
+        viewModelScope.launch {
+            chans.forEach { requestEpg(it.id) }
+            val dayEnd = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, 23); set(java.util.Calendar.MINUTE, 59); set(java.util.Calendar.SECOND, 59)
+            }.timeInMillis
+            for (round in 0 until 60) {
+                delay(1_500)
+                val now = System.currentTimeMillis()
+                val programmes = chans.map { it to epgCache[it.id].orEmpty() }
+                matches = withContext(Dispatchers.Default) { Matches.collect(programmes, now, dayEnd) }
+                if (epgLoading.isEmpty()) break
+            }
+            matchesAt = System.currentTimeMillis()
+            matchesScanning = false
         }
     }
 
