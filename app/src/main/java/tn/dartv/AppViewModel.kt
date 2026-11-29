@@ -548,6 +548,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Programme brut (diagnostic, télécommande web). Appelé hors du thread principal. */
     fun rawEpg(id: Int): org.json.JSONObject = api?.rawShortEpg(id) ?: org.json.JSONObject()
 
+    /** Catalogue films / séries brut (télécommande web). Appelé hors du thread principal. */
+    fun catalogJson(action: String, categoryId: String?): String =
+        api?.catalogJson(action, categoryId) ?: "[]"
+
     suspend fun loadEpg(id: Int): List<EpgEntry> = withContext(Dispatchers.IO) {
         runCatching { api?.shortEpg(id) }.getOrNull().orEmpty()
     }

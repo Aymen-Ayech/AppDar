@@ -193,6 +193,16 @@ class XtreamApi(private val account: Account) {
             .put("listings", list)
     }
 
+    /**
+     * Catalogue films / séries tel que renvoyé par le serveur (diagnostic, télécommande web).
+     * Actions en lecture seule uniquement ; la réponse ne contient pas les identifiants.
+     */
+    fun catalogJson(action: String, categoryId: String?): String {
+        require(action in CATALOG_ACTIONS) { "Action non permise" }
+        val extra = categoryId?.takeIf { it.all(Char::isLetterOrDigit) }?.let { "&category_id=$it" } ?: ""
+        return fetch(apiUrl(action, extra))
+    }
+
     fun streamUrl(id: Int, ext: String) =
         "${account.base}/live/${account.username}/${account.password}/$id.$ext"
 
@@ -203,6 +213,8 @@ class XtreamApi(private val account: Account) {
     }
 
     companion object {
+        val CATALOG_ACTIONS = setOf("get_vod_categories", "get_series_categories", "get_vod_streams", "get_series")
+
         const val USER_AGENT = "DarTV/1.0"
 
         fun parseCategories(raw: String): List<Category> {

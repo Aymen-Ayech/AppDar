@@ -156,6 +156,9 @@ class RemoteBridge(private val ctx: Context) : RemoteServer.Api {
                 if (id == null) err(400, "Paramètre id manquant")
                 else RemoteServer.Response.json(runCatching { vm.rawEpg(id) }.getOrElse { JSONObject().put("error", it.message) }.toString())
             }
+            "/api/catalog" -> runCatching {
+                RemoteServer.Response.json(vm.catalogJson(query["action"].orEmpty(), query["category_id"]))
+            }.getOrElse { err(400, it.message ?: "Erreur") }
             "/api/matches" -> RemoteServer.Response.json(onMain {
                 JSONArray().apply {
                     vm.matches.forEach { m ->
