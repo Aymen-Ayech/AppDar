@@ -591,6 +591,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var matches by mutableStateOf<List<Matches.Match>>(emptyList()); private set
     var matchesScanning by mutableStateOf(false); private set
     private var matchesAt = 0L
+    private val majorSport = Regex("BEIN|CANAL|RMC|EUROSPORT|EQUIPE|DAZN|SSC|KASS|AD SPORT|ABU DHABI|DUBAI|ON TIME|ARRYADIA|SPORT ?TV|PREMIER|LIGUE|FOOT")
 
     /**
      * Lit le programme des chaînes de sport (onglet Sport ouvert) et en tire les matchs du jour.
@@ -600,10 +601,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val t0 = System.currentTimeMillis()
         if (matchesScanning || t0 - matchesAt < 10 * 60_000L) return
         val rows = sectionRows.value
-        val chans = listOf("s_fr_sport", "s_canal", "s_ar_sport")
-            .flatMap { rows[it].orEmpty() }
+        // France, Canal+ et arabe en alternance, grands diffuseurs d'abord : aucune rangée
+        // n'est laissée de côté par la limite (les beIN arabes passaient après 150 chaînes).
+        val lists = listOf("s_fr_sport", "s_canal", "s_ar_sport").map { rows[it].orEmpty() }
+        val mixed = ArrayList<Channel>()
+        for (i in 0 until (lists.maxOfOrNull { it.size } ?: 0)) lists.forEach { l -> l.getOrNull(i)?.let(mixed::add) }
+        val chans = mixed
             .distinctBy { it.id }
-            .take(150)
+            .sortedBy { !majorSport.containsMatchIn(Sections.normalize(it.name)) }
+            .take(200)
         if (chans.isEmpty()) return
         matchesScanning = true
         viewModelScope.launch {
@@ -611,7 +617,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val dayEnd = java.util.Calendar.getInstance().apply {
                 set(java.util.Calendar.HOUR_OF_DAY, 23); set(java.util.Calendar.MINUTE, 59); set(java.util.Calendar.SECOND, 59)
             }.timeInMillis
-            for (round in 0 until 60) {
+            for (round in 0 until 120) {
                 delay(1_500)
                 val now = System.currentTimeMillis()
                 val programmes = chans.map { it to epgCache[it.id].orEmpty() }
