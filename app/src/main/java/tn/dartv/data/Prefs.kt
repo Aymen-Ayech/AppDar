@@ -65,6 +65,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("layoutVersion", 0)
         set(v) = sp.edit().putInt("layoutVersion", v).apply()
 
+    /** Films commencés (pour « Reprendre »), le plus récent d'abord. */
+    var vodResume: String
+        get() = sp.getString("vodResume", "[]")!!
+        set(v) = sp.edit().putString("vodResume", v).apply()
+
     /** Heure de la dernière mise à jour complète de la liste. */
     var lastRefresh: Long
         get() = sp.getLong("lastRefresh", 0)

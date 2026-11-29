@@ -22,6 +22,11 @@ import tn.dartv.data.Channel
 import tn.dartv.data.EpgEntry
 import tn.dartv.data.GroupRules
 import tn.dartv.data.Matches
+import tn.dartv.data.Movie
+import tn.dartv.data.MovieInfo
+import tn.dartv.data.MovieRow
+import tn.dartv.data.Resume
+import tn.dartv.data.Vod
 import tn.dartv.data.Prefs
 import tn.dartv.data.Sections
 import tn.dartv.data.Updater
@@ -38,6 +43,8 @@ sealed interface Screen {
     data object SystemCheck : Screen
     data object RemoteInfo : Screen
     data class Player(val channels: List<Channel>, val index: Int) : Screen
+    data class MoviePlayer(val movie: Movie, val startMs: Long) : Screen
+    data object VodBrowse : Screen
 }
 
 const val FAVORITES = "__fav__"
@@ -269,6 +276,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         favorites = emptyList()
         recent = emptyList()
         selectedTab = Tab.HOME
+        // Films : catalogue et reprise propres à ce compte.
+        vodDir.listFiles()?.forEach { it.delete() }
+        movieRows = emptyList(); vodCategories = emptyList(); resumeList = emptyList()
+        vodState = VodState.IDLE
         screen = Screen.Login
     }
 
@@ -414,7 +425,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     } else null
 
     fun goToTab(t: Tab) {
-        if (screen is Screen.Player || screen == Screen.Groups || screen == Screen.Diagnostic || screen == Screen.SystemCheck || screen == Screen.RemoteInfo) {
+        if (screen is Screen.Player || screen is Screen.MoviePlayer || screen == Screen.VodBrowse || screen == Screen.Groups || screen == Screen.Diagnostic || screen == Screen.SystemCheck || screen == Screen.RemoteInfo) {
             nowPlaying = null
             screen = Screen.Home
         }
@@ -590,6 +601,107 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             epgLoading.remove(id)
         }
     }
+
+    // ---------- Films à la demande ----------
+    // Rien n'est chargé tant que l'onglet Films n'est pas ouvert ; listes gardées 6 h sur la box.
+
+    enum class VodState { IDLE, LOADING, READY, EMPTY, ERROR }
+
+    var vodState by mutableStateOf(VodState.IDLE); private set
+    var movieRows by mutableStateOf<List<MovieRow>>(emptyList()); private set
+    var vodCategories by mutableStateOf<List<Category>>(emptyList()); private set
+    var resumeList by mutableStateOf(Vod.resumeFromJson(prefs.vodResume)); private set
+    /** Après un film : l'onglet Films re-sélectionne les rangées de films. */
+    var backFromMovie by mutableStateOf(false)
+    private var vodLoadedAt = 0L
+    private val vodDir = File(app.cacheDir, "vod").apply { mkdirs() }
+    private val movieInfos = HashMap<Int, MovieInfo?>()
+
+    /** Réponse du serveur gardée 6 h sur la box ; ancienne copie si le serveur ne répond pas. */
+    private suspend fun cached(name: String, fetch: () -> String): String = withContext(Dispatchers.IO) {
+        val f = File(vodDir, name)
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < 6 * 3_600_000L) return@withContext f.readText()
+        try {
+            fetch().also { f.writeText(it) }
+        } catch (e: Exception) {
+            if (f.exists()) f.readText() else throw e
+        }
+    }
+
+    fun loadVod(force: Boolean = false) {
+        val client = api ?: return
+        if (vodState == VodState.LOADING) return
+        if (!force && vodState == VodState.READY && System.currentTimeMillis() - vodLoadedAt < 6 * 3_600_000L) return
+        vodState = VodState.LOADING
+        viewModelScope.launch {
+            try {
+                val cats = withContext(Dispatchers.Default) {
+                    XtreamApi.parseCategories(cached("categories.json") { client.vodCategoriesJson() })
+                }
+                vodCategories = Vod.browseOrder(cats)
+                val rows = ArrayList<MovieRow>()
+                for ((rule, cat) in Vod.pick(cats)) {
+                    val movies = runCatching {
+                        val raw = cached("cat_${cat.id}.json") { client.vodStreamsJson(cat.id) }
+                        withContext(Dispatchers.Default) { Vod.newest(Vod.parseMovies(raw, cat.id), 30) }
+                    }.getOrDefault(emptyList())
+                    if (movies.isNotEmpty()) {
+                        rows += MovieRow(rule.key, rule.title, cat.id, movies)
+                        movieRows = rows.toList() // les rangées apparaissent au fur et à mesure
+                    }
+                }
+                vodLoadedAt = System.currentTimeMillis()
+                vodState = if (rows.isEmpty() && cats.isEmpty()) VodState.EMPTY else VodState.READY
+                DiagLog.info("Films : ${cats.size} catégories, ${rows.size} rangées")
+            } catch (e: Exception) {
+                vodState = VodState.ERROR
+                DiagLog.error("Films : ${e.message}")
+            }
+        }
+    }
+
+    /** Tous les films d'une catégorie (écran « Parcourir »), nouveautés d'abord. */
+    suspend fun moviesOf(categoryId: String): List<Movie> {
+        val client = api ?: return emptyList()
+        return runCatching {
+            val raw = cached("cat_$categoryId.json") { client.vodStreamsJson(categoryId) }
+            withContext(Dispatchers.Default) { Vod.newest(Vod.parseMovies(raw, categoryId), Int.MAX_VALUE) }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Résumé, genre, durée : demandés quand on s'arrête sur un film, gardés en mémoire. */
+    suspend fun movieInfo(id: Int): MovieInfo? {
+        if (movieInfos.containsKey(id)) return movieInfos[id]
+        val client = api ?: return null
+        val info = withContext(Dispatchers.IO) { runCatching { Vod.parseInfo(client.vodInfoJson(id)) }.getOrNull() }
+        if (movieInfos.size > 300) movieInfos.clear()
+        movieInfos[id] = info
+        return info
+    }
+
+    fun movieUrl(m: Movie): String = api?.movieUrl(m.id, m.ext) ?: ""
+
+    fun playMovie(m: Movie) {
+        val r = resumeList.firstOrNull { it.movie.id == m.id }
+        nowPlaying = null
+        screen = Screen.MoviePlayer(r?.movie?.copy(name = m.name, icon = m.icon ?: r.movie.icon) ?: m, r?.positionMs ?: 0L)
+    }
+
+    /** Position retenue (au-delà de 2 min, avant les 5 dernières %) ; film fini = retiré de « Reprendre ». */
+    fun saveResume(m: Movie, positionMs: Long, durationMs: Long) {
+        val rest = resumeList.filter { it.movie.id != m.id }
+        val keep = durationMs > 0 && positionMs > 120_000 && positionMs < durationMs * 0.95
+        resumeList = (if (keep) listOf(Resume(m, positionMs, durationMs)) + rest else rest).take(20)
+        prefs.vodResume = Vod.resumeToJson(resumeList)
+    }
+
+    fun closeMovie() {
+        backFromMovie = true
+        selectedTab = Tab.FILMS
+        screen = Screen.Home
+    }
+
+    fun openVodBrowse() { screen = Screen.VodBrowse }
 
     // ---------- Matchs du jour ----------
     var matches by mutableStateOf<List<Matches.Match>>(emptyList()); private set

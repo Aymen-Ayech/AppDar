@@ -61,6 +61,8 @@ fun DarTvApp(vm: AppViewModel) {
                 Screen.SystemCheck -> SystemCheckScreen(vm)
                 Screen.RemoteInfo -> RemoteInfoScreen(vm)
                 is Screen.Player -> PlayerScreen(vm, s)
+                is Screen.MoviePlayer -> MoviePlayerScreen(vm, s)
+                Screen.VodBrowse -> VodBrowseScreen(vm)
             }
         }
       }

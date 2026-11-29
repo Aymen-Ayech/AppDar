@@ -203,6 +203,17 @@ class XtreamApi(private val account: Account) {
         return fetch(apiUrl(action, extra))
     }
 
+    // ---------- Films à la demande ----------
+    fun vodCategoriesJson(): String = fetch(apiUrl("get_vod_categories"))
+
+    fun vodStreamsJson(categoryId: String): String =
+        fetch(apiUrl("get_vod_streams", "&category_id=${enc(categoryId)}"))
+
+    fun vodInfoJson(id: Int): String = fetch(apiUrl("get_vod_info", "&vod_id=$id"))
+
+    fun movieUrl(id: Int, ext: String) =
+        "${account.base}/movie/${account.username}/${account.password}/$id.$ext"
+
     fun streamUrl(id: Int, ext: String) =
         "${account.base}/live/${account.username}/${account.password}/$id.$ext"
 

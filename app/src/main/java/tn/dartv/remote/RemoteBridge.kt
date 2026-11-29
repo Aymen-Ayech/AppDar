@@ -156,6 +156,19 @@ class RemoteBridge(private val ctx: Context) : RemoteServer.Api {
                 if (id == null) err(400, "Paramètre id manquant")
                 else RemoteServer.Response.json(runCatching { vm.rawEpg(id) }.getOrElse { JSONObject().put("error", it.message) }.toString())
             }
+            // Mémoire utilisée par DarTV (pour mesurer avant / après une mise à jour).
+            "/api/memory" -> {
+                val mi = android.os.Debug.MemoryInfo().also { android.os.Debug.getMemoryInfo(it) }
+                val rt = Runtime.getRuntime()
+                RemoteServer.Response.json(
+                    JSONObject()
+                        .put("pssMb", mi.totalPss / 1024)
+                        .put("javaUsedMb", (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024))
+                        .put("javaMaxMb", rt.maxMemory() / (1024 * 1024))
+                        .put("nativeMb", android.os.Debug.getNativeHeapAllocatedSize() / (1024 * 1024))
+                        .toString(),
+                )
+            }
             "/api/catalog" -> runCatching {
                 RemoteServer.Response.json(vm.catalogJson(query["action"].orEmpty(), query["category_id"]))
             }.getOrElse { err(400, it.message ?: "Erreur") }

@@ -604,7 +604,7 @@ internal fun Overlay(
 }
 
 /** « 3840×2160 (4K) · 50 i/s · HEVC » d'après ce que le lecteur décode réellement. */
-private fun describeVideo(size: VideoSize, format: Format?): String {
+internal fun describeVideo(size: VideoSize, format: Format?): String {
     if (size.width <= 0 || size.height <= 0) return ""
     val h = minOf(size.width, size.height)
     val label = when {
