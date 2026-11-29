@@ -30,7 +30,7 @@ class VodTest {
         )
         val picked = Vod.pick(cats).associate { it.first.key to it.second.id }
         assertEquals("1093", picked["v_new"])
-        assertEquals("400", picked["v_kids"])
+        assertEquals("400", Vod.pick(cats, "kids").associate { it.first.key to it.second.id }["k_fr"])
         assertEquals("1254", picked["v_tn"])
         assertEquals("669", picked["v_ar"])
         assertNull(picked["v_box"])

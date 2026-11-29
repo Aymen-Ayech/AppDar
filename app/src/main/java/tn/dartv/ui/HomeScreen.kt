@@ -63,16 +63,17 @@ private val CardShape = RoundedCornerShape(14.dp)
 
 @Composable
 fun HomeScreen(vm: AppViewModel) {
+    // Monde « À la demande » : écran à part, rien de partagé avec le direct.
+    if (vm.world == tn.dartv.World.VOD) {
+        VodHome(vm)
+        return
+    }
     val tab = vm.selectedTab
     val shelves = vm.shelves(tab)
 
     // Lus seulement par le bandeau du haut : changer de carte ne redessine plus tout l'écran.
     val focused = remember { mutableStateOf<Channel?>(null) }
     val focusedShelf = remember { mutableStateOf("") }
-    val focusedMovie = remember { mutableStateOf<tn.dartv.data.Movie?>(null) }
-    val films = tab == Tab.FILMS
-    val movieFocus = remember { FocusRequester() }
-    val fromMovie = remember { films && vm.backFromMovie }
 
     // Retour du lecteur : on re-sélectionne la chaîne regardée.
     val returnShelf = shelves.indexOfFirst { it.key == vm.lastShelf }
@@ -81,17 +82,7 @@ fun HomeScreen(vm: AppViewModel) {
         ?.takeIf { it >= 0 }
     val initialFocus = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) {
-        // Retour d'un film : on revient sur les affiches, pas sur les chaînes.
-        if (fromMovie) {
-            vm.backFromMovie = false
-            delay(100)
-            if (runCatching { movieFocus.requestFocus() }.isSuccess) return@LaunchedEffect
-        }
-        runCatching { initialFocus.requestFocus() }
-    }
-    // Onglet Films : catalogue chargé seulement maintenant (et gardé 6 h).
-    LaunchedEffect(tab) { if (films) vm.loadVod() }
+    LaunchedEffect(Unit) { runCatching { initialFocus.requestFocus() } }
     // Onglet Sport : on cherche les matchs du jour dans le programme (au plus toutes les 10 min).
     LaunchedEffect(tab) { if (tab == Tab.SPORT) vm.scanMatches() }
 
@@ -112,9 +103,7 @@ fun HomeScreen(vm: AppViewModel) {
             }
 
             val first = shelves.firstOrNull { it.channels.isNotEmpty() }
-            val movie = focusedMovie.value
-            if (films && movie != null) MovieHero(vm, movie, focusedShelf.value)
-            else FocusedHero(vm, focused, focusedShelf, first)
+            FocusedHero(vm, focused, focusedShelf, first)
 
             if (shelves.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -127,27 +116,9 @@ fun HomeScreen(vm: AppViewModel) {
             }
 
             val withMatches = tab == Tab.SPORT
-            val resume = if (films) vm.resumeList else emptyList()
-            val movieRows = if (films) vm.movieRows else emptyList()
-            // Éléments placés avant les rangées de chaînes (pour retrouver la bonne position au retour).
-            val extra = when {
-                withMatches -> 1
-                films -> (if (resume.isNotEmpty()) 1 else 0) + movieRows.size + 3
-                else -> 0
-            }
             val columnState = rememberLazyListState(
-                initialFirstVisibleItemIndex = if (fromMovie) 0 else returnShelf?.let { it + extra } ?: 0,
+                initialFirstVisibleItemIndex = returnShelf?.let { it + if (withMatches) 1 else 0 } ?: 0,
             )
-            // Les rangées de films arrivent après l'ouverture de l'onglet : on remonte en haut pour
-            // les montrer (sinon la liste reste calée sur les chaînes, insérées avant elles).
-            val firstRowKey = movieRows.firstOrNull()?.key
-            LaunchedEffect(firstRowKey) {
-                if (films && firstRowKey != null && focusedMovie.value == null && focused.value == null) columnState.scrollToItem(0)
-            }
-            val onMovieFocus: (tn.dartv.data.Movie, String) -> Unit = { m, row ->
-                focusedMovie.value = m
-                focusedShelf.value = row
-            }
             LazyColumn(
                 state = columnState,
                 contentPadding = PaddingValues(bottom = 48.dp),
@@ -156,50 +127,6 @@ fun HomeScreen(vm: AppViewModel) {
                 if (withMatches) {
                     item(key = "__matches__") {
                         MatchesRow(vm) { ch -> focused.value = ch; focusedShelf.value = "Matchs du jour" }
-                    }
-                }
-                if (films) {
-                    if (resume.isNotEmpty()) {
-                        item(key = "__resume__") {
-                            MovieRowView(
-                                "Reprendre",
-                                resume.map { it.movie },
-                                progress = { m -> resume.firstOrNull { it.movie.id == m.id }?.fraction },
-                                firstFocus = movieFocus,
-                                onFocus = { onMovieFocus(it, "Reprendre") },
-                                onClick = vm::playMovie,
-                            )
-                        }
-                    }
-                    itemsIndexed(movieRows, key = { _, r -> r.key }) { i, r ->
-                        MovieRowView(
-                            r.title,
-                            r.movies,
-                            firstFocus = if (i == 0 && resume.isEmpty()) movieFocus else null,
-                            onFocus = { onMovieFocus(it, r.title) },
-                            onClick = vm::playMovie,
-                        )
-                    }
-                    item(key = "__vod_status__") {
-                        val msg = when {
-                            vm.vodState == AppViewModel.VodState.LOADING && movieRows.isEmpty() -> "Chargement des films…"
-                            vm.vodState == AppViewModel.VodState.ERROR -> "Films indisponibles pour le moment."
-                            vm.vodState == AppViewModel.VodState.EMPTY -> "Votre abonnement ne contient pas de films à la demande."
-                            else -> null
-                        }
-                        if (msg != null) Text(msg, color = Color.Gray, modifier = Modifier.padding(start = SidePad, top = 8.dp))
-                    }
-                    item(key = "__vod_browse__") {
-                        if (vm.vodCategories.isNotEmpty()) BrowseCard(vm.vodCategories.size, vm::openVodBrowse)
-                    }
-                    item(key = "__live_header__") {
-                        Text(
-                            "Chaînes cinéma en direct",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            modifier = Modifier.padding(start = SidePad, top = 18.dp),
-                        )
                     }
                 }
                 itemsIndexed(shelves, key = { _, s -> s.key }) { shelfIndex, shelf ->
@@ -215,7 +142,7 @@ fun HomeScreen(vm: AppViewModel) {
                         focusRequester = initialFocus,
                         isFavorite = vm::isFavorite,
                         mode = vm.displayMode,
-                        onFocus = { ch -> focused.value = ch; focusedShelf.value = shelf.title; focusedMovie.value = null },
+                        onFocus = { ch -> focused.value = ch; focusedShelf.value = shelf.title },
                         onClick = { i -> vm.play(shelf.channels, i, shelf.key) },
                         onLongClick = { ch -> vm.toggleFavorite(ch.id) },
                     )
@@ -230,7 +157,7 @@ fun HomeScreen(vm: AppViewModel) {
  * déplacement — était l'effet le plus lourd pour le processeur graphique de la box.)
  */
 @Composable
-private fun Backdrop() {
+internal fun Backdrop() {
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize().background(
@@ -255,8 +182,9 @@ private fun Backdrop() {
 
 @Composable
 private fun TopBar(vm: AppViewModel, tab: Tab, focusFirst: Boolean, focus: FocusRequester) {
+    WorldBar(live = true, onDirect = {}, onVod = vm::enterVod)
     Row(
-        Modifier.fillMaxWidth().padding(start = SidePad, end = SidePad, top = 22.dp),
+        Modifier.fillMaxWidth().padding(start = SidePad, end = SidePad, top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Pas de titre « DarTV » ici : les 9 onglets et l'heure tiennent ainsi sur une ligne.
@@ -277,12 +205,11 @@ private fun TopBar(vm: AppViewModel, tab: Tab, focusFirst: Boolean, focus: Focus
                 }
             }
         }
-        Clock()
     }
 }
 
 @Composable
-private fun Clock() {
+internal fun Clock() {
     val fmt = remember { SimpleDateFormat("HH:mm", Locale.FRANCE) }
     var now by remember { mutableStateOf(fmt.format(Date())) }
     LaunchedEffect(Unit) {

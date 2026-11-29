@@ -35,7 +35,7 @@ object Vod {
      * fournisseur dont le nom correspond, en évitant les versions 4K / Dolby (lourdes pour la box).
      * Les noms sont comparés normalisés (majuscules, sans accents ni hamza).
      */
-    class Rule(val key: String, val title: String, pattern: String) {
+    class Rule(val key: String, val title: String, pattern: String, val group: String = "films") {
         val rx = Regex(pattern)
     }
 
@@ -46,17 +46,23 @@ object Vod {
         Rule("v_tn", "Films tunisiens", "افلام تونسي"),
         Rule("v_ar", "Films arabes récents", "افلام عربية حديث"),
         Rule("v_eg", "Films égyptiens", "افلام مصري"),
-        Rule("v_kids", "Films pour enfants", "^FR - ENFANTS"),
         Rule("v_netflix", "Netflix", "^FR - NETFLIX FILMS"),
         Rule("v_comedy", "Comédies", "^FR - COMEDIE"),
         Rule("v_action", "Action", "^FR - ACTION"),
+        // Onglet Enfants
+        Rule("k_fr", "Films pour enfants", "^FR - ENFANTS", "kids"),
+        Rule("k_anim", "Animation", "^FR - ANIMEE", "kids"),
+        Rule("k_ar_dub", "Dessins animés en arabe", "افلام اطفال مدبلج", "kids"),
+        Rule("k_netflix", "Netflix Kids", "^NETFLIX KIDS", "kids"),
+        Rule("k_disney", "Disney+", "^DISNEY\\+ KIDS MOVIES", "kids"),
+        Rule("k_ar_sub", "Enfants (arabe sous-titré)", "افلام اطفال مترجم", "kids"),
     )
 
     private val heavy = Regex("4K|3840|DOLBY|HDR|UHD")
     private val adult = Regex("ADULT|XXX|\\+18|18\\+|PORN")
 
     /** Règle → catégorie du fournisseur, pour les règles qui trouvent une catégorie. */
-    fun pick(categories: List<Category>): List<Pair<Rule, Category>> = rules.mapNotNull { r ->
+    fun pick(categories: List<Category>, group: String = "films"): List<Pair<Rule, Category>> = rules.filter { it.group == group }.mapNotNull { r ->
         categories.firstOrNull { c ->
             val n = Sections.normalize(c.name)
             r.rx.containsMatchIn(n) && !heavy.containsMatchIn(n)

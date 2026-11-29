@@ -236,6 +236,8 @@ class RemoteBridge(private val ctx: Context) : RemoteServer.Api {
             .put("version", vm.installedVersion)
             .put("screen", s::class.simpleName)
             .put("tab", vm.selectedTab.name)
+            .put("world", vm.world.name)
+            .put("vodTab", vm.vodTab.name)
             .put("playing", vm.nowPlaying?.let { channelJson(vm, it) } ?: JSONObject.NULL)
             .put("channels", vm.channelCount)
             .put("visibleGroups", vm.visibleCategories.size)

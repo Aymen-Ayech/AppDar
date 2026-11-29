@@ -44,15 +44,22 @@ sealed interface Screen {
     data object RemoteInfo : Screen
     data class Player(val channels: List<Channel>, val index: Int) : Screen
     data class MoviePlayer(val movie: Movie, val startMs: Long) : Screen
-    data object VodBrowse : Screen
 }
 
 const val FAVORITES = "__fav__"
 const val RECENT = "__recent__"
 
 enum class Tab(val label: String) {
-    HOME("Accueil"), FRANCE("France"), ARAB("Tunisie · Arabe"), SPORT("Sport"), FILMS("Films"), KIDS("Enfants"),
+    HOME("Accueil"), FRANCE("France"), ARAB("Tunisie · Arabe"), SPORT("Sport"), FILMS("Cinéma"), KIDS("Enfants"),
     MORE("Plus"), GUIDE("Guide"), SETTINGS("Réglages")
+}
+
+/** Les deux mondes de DarTV : les chaînes en direct (au démarrage) et la vidéo à la demande. */
+enum class World { LIVE, VOD }
+
+/** Onglets du monde « À la demande ». */
+enum class VodTab(val label: String) {
+    RESUME("Reprendre"), FILMS("Films"), SERIES("Séries"), KIDS("Enfants"), BROWSE("Parcourir")
 }
 
 /** Affichage des cartes : du plus léger au plus joli. */
@@ -278,7 +285,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         selectedTab = Tab.HOME
         // Films : catalogue et reprise propres à ce compte.
         vodDir.listFiles()?.forEach { it.delete() }
-        movieRows = emptyList(); vodCategories = emptyList(); resumeList = emptyList()
+        vodRows.clear(); vodRowsAt.clear(); rawVodCategories = emptyList(); vodCategories = emptyList(); resumeList = emptyList()
+        world = World.LIVE
         vodState = VodState.IDLE
         screen = Screen.Login
     }
@@ -425,7 +433,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     } else null
 
     fun goToTab(t: Tab) {
-        if (screen is Screen.Player || screen is Screen.MoviePlayer || screen == Screen.VodBrowse || screen == Screen.Groups || screen == Screen.Diagnostic || screen == Screen.SystemCheck || screen == Screen.RemoteInfo) {
+        world = World.LIVE
+        if (screen is Screen.Player || screen is Screen.MoviePlayer || screen == Screen.Groups || screen == Screen.Diagnostic || screen == Screen.SystemCheck || screen == Screen.RemoteInfo) {
             nowPlaying = null
             screen = Screen.Home
         }
@@ -608,7 +617,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     enum class VodState { IDLE, LOADING, READY, EMPTY, ERROR }
 
     var vodState by mutableStateOf(VodState.IDLE); private set
-    var movieRows by mutableStateOf<List<MovieRow>>(emptyList()); private set
+    /** Rangées par onglet : « films » et « kids ». */
+    val vodRows = mutableStateMapOf<String, List<MovieRow>>()
+    private val vodRowsAt = HashMap<String, Long>()
+
+    /** Monde affiché : toujours le direct au démarrage (non retenu d'une fois sur l'autre). */
+    var world by mutableStateOf(World.LIVE); private set
+    var vodTab by mutableStateOf(VodTab.FILMS)
+
+    fun enterVod() {
+        world = World.VOD
+    }
+
+    /** Retour au direct : la mémoire des affiches est rendue tout de suite. */
+    fun leaveVod() {
+        world = World.LIVE
+        runCatching { coil.Coil.imageLoader(getApplication()).memoryCache?.clear() }
+    }
     var vodCategories by mutableStateOf<List<Category>>(emptyList()); private set
     var resumeList by mutableStateOf(Vod.resumeFromJson(prefs.vodResume)); private set
     /** Après un film : l'onglet Films re-sélectionne les rangées de films. */
@@ -628,36 +653,56 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadVod(force: Boolean = false) {
+    private var rawVodCategories: List<Category> = emptyList()
+
+    /** Liste des catégories de films (une fois toutes les 6 h). */
+    private suspend fun ensureVodCategories(client: XtreamApi): List<Category> {
+        if (rawVodCategories.isNotEmpty() && System.currentTimeMillis() - vodLoadedAt < 6 * 3_600_000L) return rawVodCategories
+        val cats = withContext(Dispatchers.Default) {
+            XtreamApi.parseCategories(cached("categories.json") { client.vodCategoriesJson() })
+        }
+        rawVodCategories = cats
+        vodCategories = Vod.browseOrder(cats)
+        vodLoadedAt = System.currentTimeMillis()
+        return cats
+    }
+
+    /** Charge les rangées d'un onglet (« films » ou « kids ») quand il s'ouvre ; gardées 6 h. */
+    fun loadVod(group: String) {
         val client = api ?: return
         if (vodState == VodState.LOADING) return
-        if (!force && vodState == VodState.READY && System.currentTimeMillis() - vodLoadedAt < 6 * 3_600_000L) return
+        if (vodRows.containsKey(group) && System.currentTimeMillis() - (vodRowsAt[group] ?: 0L) < 6 * 3_600_000L) return
         vodState = VodState.LOADING
         viewModelScope.launch {
             try {
-                val cats = withContext(Dispatchers.Default) {
-                    XtreamApi.parseCategories(cached("categories.json") { client.vodCategoriesJson() })
-                }
-                vodCategories = Vod.browseOrder(cats)
+                val cats = ensureVodCategories(client)
                 val rows = ArrayList<MovieRow>()
-                for ((rule, cat) in Vod.pick(cats)) {
+                for ((rule, cat) in Vod.pick(cats, group)) {
                     val movies = runCatching {
                         val raw = cached("cat_${cat.id}.json") { client.vodStreamsJson(cat.id) }
                         withContext(Dispatchers.Default) { Vod.newest(Vod.parseMovies(raw, cat.id), 30) }
                     }.getOrDefault(emptyList())
                     if (movies.isNotEmpty()) {
                         rows += MovieRow(rule.key, rule.title, cat.id, movies)
-                        movieRows = rows.toList() // les rangées apparaissent au fur et à mesure
+                        vodRows[group] = rows.toList() // les rangées apparaissent au fur et à mesure
                     }
                 }
-                vodLoadedAt = System.currentTimeMillis()
+                if (rows.isEmpty()) vodRows[group] = emptyList()
+                vodRowsAt[group] = System.currentTimeMillis()
                 vodState = if (rows.isEmpty() && cats.isEmpty()) VodState.EMPTY else VodState.READY
-                DiagLog.info("Films : ${cats.size} catégories, ${rows.size} rangées")
+                DiagLog.info("Films ($group) : ${cats.size} catégories, ${rows.size} rangées")
             } catch (e: Exception) {
                 vodState = VodState.ERROR
                 DiagLog.error("Films : ${e.message}")
             }
         }
+    }
+
+    /** Catégories pour « Parcourir » (sans charger de rangées). */
+    fun loadVodCategories() {
+        val client = api ?: return
+        if (vodCategories.isNotEmpty()) return
+        viewModelScope.launch { runCatching { ensureVodCategories(client) }.onFailure { vodState = VodState.ERROR } }
     }
 
     /** Tous les films d'une catégorie (écran « Parcourir »), nouveautés d'abord. */
@@ -697,11 +742,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeMovie() {
         backFromMovie = true
-        selectedTab = Tab.FILMS
+        world = World.VOD
         screen = Screen.Home
     }
-
-    fun openVodBrowse() { screen = Screen.VodBrowse }
 
     // ---------- Matchs du jour ----------
     var matches by mutableStateOf<List<Matches.Match>>(emptyList()); private set

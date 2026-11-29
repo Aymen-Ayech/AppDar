@@ -1,6 +1,5 @@
 package tn.dartv.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -194,16 +193,19 @@ fun BrowseCard(count: Int, onClick: () -> Unit) {
 }
 
 /**
- * Écran « Parcourir » : catégories à gauche (texte seulement), films de la catégorie choisie à droite.
+ * Onglet « Parcourir » : catégories à gauche (texte seulement), films de la catégorie choisie à droite.
  * Une seule catégorie est chargée à la fois.
  */
 @Composable
-fun VodBrowseScreen(vm: AppViewModel) {
+fun VodBrowsePane(vm: AppViewModel) {
     val cats = vm.vodCategories
-    var current by remember { mutableStateOf(cats.firstOrNull()) }
+    var current by remember(cats.isNotEmpty()) { mutableStateOf(cats.firstOrNull()) }
     var movies by remember { mutableStateOf<List<Movie>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
-    val firstFocus = remember { FocusRequester() }
+    if (cats.isEmpty()) {
+        Text("Chargement des catégories…", color = Dim, modifier = Modifier.padding(start = 56.dp, top = 24.dp))
+        return
+    }
 
     LaunchedEffect(current?.id) {
         val c = current ?: return@LaunchedEffect
@@ -212,22 +214,16 @@ fun VodBrowseScreen(vm: AppViewModel) {
         movies = vm.moviesOf(c.id)
         loading = false
     }
-    LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
-    BackHandler { vm.closeMovie() }
-
-    Row(Modifier.fillMaxSize().background(Background)) {
+    Row(Modifier.fillMaxSize().padding(top = 12.dp)) {
         LazyColumn(
-            Modifier.width(320.dp).fillMaxHeight().background(Panel),
-            contentPadding = PaddingValues(vertical = 20.dp),
+            Modifier.width(320.dp).fillMaxHeight().background(Panel.copy(alpha = 0.7f)),
+            contentPadding = PaddingValues(vertical = 12.dp),
         ) {
-            item {
-                Text("Films", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(start = 24.dp, bottom = 12.dp))
-            }
-            itemsIndexed(cats, key = { _, c -> c.id }) { i, c ->
+            itemsIndexed(cats, key = { _, c -> c.id }) { _, c ->
                 CategoryItem(
                     c,
                     selected = c.id == current?.id,
-                    modifier = if (i == 0) Modifier.focusRequester(firstFocus) else Modifier,
+                    modifier = Modifier,
                     onFocus = { current = c },
                 )
             }
