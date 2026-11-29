@@ -48,7 +48,7 @@ fun GroupsScreen(vm: AppViewModel) {
         Row {
             Button(onClick = { vm.closeGroups() }, modifier = Modifier.focusRequester(focus)) { Text("Terminé") }
             Spacer(Modifier.width(16.dp))
-            Button(onClick = { vm.resetAutoGroups() }) { Text("Sélection auto : France + Tunisie/arabe, Info/Sport/Films") }
+            Button(onClick = { vm.resetAutoGroups() }) { Text("Sélection auto : groupes des rangées DarTV") }
         }
         Spacer(Modifier.height(16.dp))
         Text(

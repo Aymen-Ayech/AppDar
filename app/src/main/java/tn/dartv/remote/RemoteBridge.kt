@@ -281,7 +281,7 @@ class RemoteBridge(private val ctx: Context) : RemoteServer.Api {
               "GET /api/box/apps":"applis installées", "POST /api/box/open?package=…":"ouvrir une appli",
               "GET /api/system":"bilan mode développeur / restrictions de la box",
               "POST /api/login?server=…&user=…&pass=…":"connecter DarTV au compte IPTV",
-              "POST /api/tab?name=HOME|INFO|SPORT|FILMS|MORE|GUIDE|SETTINGS":"onglet DarTV",
+              "POST /api/tab?name=HOME|FRANCE|ARAB|SPORT|FILMS|KIDS|MORE|GUIDE|SETTINGS":"onglet DarTV",
               "GET /api/search?q=texte":"chercher une chaîne", "GET /api/favorites":"favoris", "GET /api/recent":"récentes",
               "POST /api/play?id=123":"lancer une chaîne", "POST /api/favorite?id=123":"ajouter/retirer un favori"}}
         """.trimIndent()

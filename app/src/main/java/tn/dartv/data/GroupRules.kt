@@ -22,7 +22,8 @@ object GroupRules {
     private val arabeScript = Regex("عرب|تونس")
 
     private val infoRx = Regex("INFO|NEWS|ACTU|اخبار|أخبار")
-    private val sportRx = Regex("SPORT|BEIN|FOOT|EUROSPORT|رياض")
+    // « BEIN » seul ne suffit pas : beIN Cinema et beIN Entertainment ne sont pas du sport.
+    private val sportRx = Regex("SPORT|FOOT|رياض")
     private val filmsRx = Regex("FILM|CINE|MOVIE|افلام|أفلام")
     private val adultRx = Regex("XXX|ADULT|\\+18|18\\+|PORN")
 

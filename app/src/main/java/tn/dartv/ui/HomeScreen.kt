@@ -126,7 +126,7 @@ fun HomeScreen(vm: AppViewModel) {
                         },
                         focusRequester = initialFocus,
                         isFavorite = vm::isFavorite,
-                        light = vm.lightMode,
+                        mode = vm.displayMode,
                         onFocus = { ch -> focused.value = ch; focusedShelf.value = shelf.title },
                         onClick = { i -> vm.play(shelf.channels, i, shelf.key) },
                         onLongClick = { ch -> vm.toggleFavorite(ch.id) },
@@ -177,7 +177,7 @@ private fun TopBar(vm: AppViewModel, tab: Tab, focusFirst: Boolean, focus: Focus
             fontWeight = FontWeight.Bold,
             color = Color.White,
         )
-        Spacer(Modifier.width(36.dp))
+        Spacer(Modifier.width(20.dp))
         TabRow(selectedTabIndex = tab.ordinal, modifier = Modifier.weight(1f)) {
             Tab.entries.forEach { t ->
                 TvTab(
@@ -187,9 +187,10 @@ private fun TopBar(vm: AppViewModel, tab: Tab, focusFirst: Boolean, focus: Focus
                 ) {
                     Text(
                         t.label + if (t == Tab.SETTINGS && vm.updateAvailable != null) "  ●" else "",
-                        fontSize = 17.sp,
+                        // 9 onglets : texte un peu plus petit pour tenir sur une ligne.
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                     )
                 }
             }
@@ -302,7 +303,7 @@ private fun Hero(vm: AppViewModel, channel: Channel?, shelfTitle: String) {
                 )
             }
         }
-        if (channel != null && !vm.lightMode) {
+        if (channel != null && vm.displayMode == tn.dartv.DisplayMode.LOGOS) {
             Box(
                 Modifier
                     .height(150.dp)
@@ -332,7 +333,7 @@ private fun ShelfRow(
     focusIndex: Int,
     focusRequester: FocusRequester,
     isFavorite: (Int) -> Boolean,
-    light: Boolean,
+    mode: tn.dartv.DisplayMode,
     onFocus: (Channel) -> Unit,
     onClick: (Int) -> Unit,
     onLongClick: (Channel) -> Unit,
@@ -355,7 +356,7 @@ private fun ShelfRow(
                 ChannelCard(
                     channel = ch,
                     favorite = isFavorite(ch.id),
-                    light = light,
+                    mode = mode,
                     modifier = if (i == focusIndex) Modifier.focusRequester(focusRequester) else Modifier,
                     onFocus = { onFocus(ch) },
                     onClick = { onClick(i) },
@@ -370,13 +371,14 @@ private fun ShelfRow(
 private fun ChannelCard(
     channel: Channel,
     favorite: Boolean,
-    light: Boolean,
+    mode: tn.dartv.DisplayMode,
     modifier: Modifier,
     onFocus: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val light = mode != tn.dartv.DisplayMode.LOGOS
     Column(Modifier.width(196.dp)) {
         Card(
             onClick = onClick,
@@ -406,7 +408,11 @@ private fun ChannelCard(
                 ),
                 contentAlignment = Alignment.Center,
             ) {
-                if (light) ChannelLabel(channel) else ChannelArt(channel, big = false)
+                when (mode) {
+                    tn.dartv.DisplayMode.LIGHT -> ChannelLabel(channel)
+                    tn.dartv.DisplayMode.COMPACT -> CompactLabel(channel)
+                    tn.dartv.DisplayMode.LOGOS -> ChannelArt(channel, big = false)
+                }
                 if (favorite) {
                     Text(
                         "★",
@@ -442,6 +448,32 @@ private fun ChannelLabel(channel: Channel) {
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         modifier = Modifier.padding(horizontal = 12.dp),
     )
+}
+
+/** Affichage compact : petit logo (léger à décoder) au-dessus du nom. */
+@Composable
+private fun CompactLabel(channel: Channel) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (channel.icon != null) {
+            AsyncImage(
+                model = channel.icon,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(44.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+        Text(
+            channel.name.substringAfter(": ").ifBlank { channel.name },
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White.copy(alpha = 0.85f),
+            maxLines = if (channel.icon != null) 2 else 3,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 10.dp),
+        )
+    }
 }
 
 /** Logo de la chaîne, ou ses initiales si le fournisseur n'en donne pas. */
@@ -522,8 +554,8 @@ private fun SettingsPane(vm: AppViewModel) {
             SettingTile(
                 "▦",
                 "Affichage",
-                if (vm.lightMode) "Léger : noms des chaînes, sans logos" else "Logos : appuyez pour l'affichage léger",
-            ) { vm.toggleLightMode() }
+                "${vm.displayMode.label} : ${vm.displayMode.hint} · OK pour changer",
+            ) { vm.nextDisplayMode() }
         }
         item { SettingTile("☰", "Gérer les groupes", "Afficher ou masquer") { vm.openGroups() } }
         item {

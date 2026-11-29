@@ -55,10 +55,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoResume", false)
         set(v) = sp.edit().putBoolean("autoResume", v).apply()
 
-    /** Affichage léger (cartes texte, sans logos ni effets). */
-    var lightMode: Boolean
-        get() = sp.getBoolean("lightMode", false)
-        set(v) = sp.edit().putBoolean("lightMode", v).apply()
+    /** Affichage des cartes : LIGHT, COMPACT ou LOGOS (ancien réglage « lightMode » repris). */
+    var display: String
+        get() = sp.getString("display", null) ?: if (sp.getBoolean("lightMode", false)) "LIGHT" else "LOGOS"
+        set(v) = sp.edit().putString("display", v).apply()
+
+    /** Version de l'organisation des rangées déjà appliquée (1 = rangées DarTV). */
+    var layoutVersion: Int
+        get() = sp.getInt("layoutVersion", 0)
+        set(v) = sp.edit().putInt("layoutVersion", v).apply()
 
     /** Heure de la dernière mise à jour complète de la liste. */
     var lastRefresh: Long
@@ -86,13 +91,13 @@ class Prefs(context: Context) {
     fun logout() {
         val acc = account
         val pin = sp.getString("remotePin", null)
-        val light = lightMode
+        val display = display
         sp.edit().clear().apply {
             if (acc != null) {
                 putString("prevServer", acc.server); putString("prevUser", acc.username); putString("prevPass", acc.password)
             }
             if (pin != null) putString("remotePin", pin)
-            putBoolean("lightMode", light)
+            putString("display", display)
         }.apply()
     }
 }

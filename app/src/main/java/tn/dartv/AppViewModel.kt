@@ -21,6 +21,7 @@ import tn.dartv.data.Channel
 import tn.dartv.data.EpgEntry
 import tn.dartv.data.GroupRules
 import tn.dartv.data.Prefs
+import tn.dartv.data.Sections
 import tn.dartv.data.Updater
 import tn.dartv.data.XtreamApi
 import java.io.File
@@ -41,7 +42,15 @@ const val FAVORITES = "__fav__"
 const val RECENT = "__recent__"
 
 enum class Tab(val label: String) {
-    HOME("Accueil"), INFO("Info"), SPORT("Sport"), FILMS("Films"), MORE("Plus"), GUIDE("Guide TV"), SETTINGS("Réglages")
+    HOME("Accueil"), FRANCE("France"), ARAB("Tunisie · Arabe"), SPORT("Sport"), FILMS("Films"), KIDS("Enfants"),
+    MORE("Plus"), GUIDE("Guide"), SETTINGS("Réglages")
+}
+
+/** Affichage des cartes : du plus léger au plus joli. */
+enum class DisplayMode(val label: String, val hint: String) {
+    LIGHT("Léger", "noms des chaînes, sans logos"),
+    COMPACT("Compact", "nom et petit logo"),
+    LOGOS("Logos", "grands logos"),
 }
 
 /** Filtres du Guide TV (conservés en revenant du lecteur). */
@@ -87,8 +96,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var serverPingMs by mutableStateOf<Long?>(null); private set
     var lastZapMs by mutableStateOf<Long?>(null); private set
     var autoResume by mutableStateOf(prefs.autoResume); private set
-    /** Affichage léger : cartes texte sans logos ni effets (pour les box peu puissantes). */
-    var lightMode by mutableStateOf(prefs.lightMode); private set
+    /** Affichage des cartes (Léger et Compact : sans halo ni effets, pour les box peu puissantes). */
+    var displayMode by mutableStateOf(
+        DisplayMode.entries.firstOrNull { it.name == prefs.display } ?: DisplayMode.LIGHT,
+    ); private set
     val serverHost: String get() = api?.host ?: "—"
 
     // ---------- Mise à jour ----------
@@ -182,6 +193,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         channelsByCat[c.id].orEmpty(),
     )
 
+    /** Chaînes de chaque rangée DarTV, recalculées seulement quand la liste ou les groupes masqués changent. */
+    private val sectionRows = derivedStateOf {
+        Sections.all.associate { s -> s.key to Sections.build(s, categories, channelsByCat, hidden) }
+    }
+
+    private fun sectionShelves(pick: (Sections.Section) -> Boolean): List<Shelf> =
+        Sections.all.filter(pick).mapNotNull { s ->
+            sectionRows.value[s.key]?.takeIf { it.isNotEmpty() }?.let { Shelf(s.key, s.title, it) }
+        }
+
     private val shelfStates = Tab.entries.associateWith { t -> derivedStateOf { buildShelves(t) } }
 
     fun shelves(tab: Tab): List<Shelf> = shelfStates.getValue(tab).value
@@ -190,12 +211,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Tab.HOME -> buildList {
             favoriteChannels().takeIf { it.isNotEmpty() }?.let { add(Shelf(FAVORITES, "Favoris", it)) }
             recentChannels().takeIf { it.isNotEmpty() }?.let { add(Shelf(RECENT, "Regardées récemment", it)) }
-            visibleCategories.forEach { add(shelfOf(it)) }
+            addAll(sectionShelves { true })
         }
-        Tab.INFO -> visibleCategories.filter { GroupRules.topic(it.name) == 0 }.map { shelfOf(it) }
-        Tab.SPORT -> visibleCategories.filter { GroupRules.topic(it.name) == 1 }.map { shelfOf(it) }
-        Tab.FILMS -> visibleCategories.filter { GroupRules.topic(it.name) == 2 }.map { shelfOf(it) }
-        Tab.MORE -> visibleCategories.filter { GroupRules.topic(it.name) == null }.map { shelfOf(it) } +
+        Tab.FRANCE -> sectionShelves { it.area == Sections.Area.FR }
+        Tab.ARAB -> sectionShelves { it.area == Sections.Area.AR }
+        Tab.SPORT -> sectionShelves { it.theme == Sections.Theme.SPORT }
+        Tab.FILMS -> sectionShelves { it.theme == Sections.Theme.FILMS }
+        Tab.KIDS -> sectionShelves { it.theme == Sections.Theme.KIDS }
+        // Tout ce qui n'est pas dans une rangée DarTV : groupes affichés, puis masqués.
+        Tab.MORE -> visibleCategories.filterNot { Sections.covers(it.name) }.map { shelfOf(it) } +
             hiddenCategories.map { shelfOf(it, hiddenTag = true) }
         Tab.GUIDE, Tab.SETTINGS -> emptyList()
     }
@@ -327,10 +351,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         buildSearchIndex(streams)
 
         // Tri automatique appliqué uniquement aux groupes jamais vus.
+        // Passage aux rangées DarTV (une seule fois) : les groupes repris dans une rangée sont ré-affichés.
+        if (prefs.layoutVersion < 1 && prefs.known.isNotEmpty()) {
+            hidden = hidden.filterNot { id -> categories.firstOrNull { it.id == id }?.let { Sections.covers(it.name) } == true }.toSet()
+            prefs.hidden = hidden
+        }
+        prefs.layoutVersion = 1
+
         val known = prefs.known
         val newCats = categories.filter { it.id !in known }
         if (newCats.isNotEmpty()) {
-            val newHidden = newCats.filterNot { GroupRules.isDefaultVisible(it.name) }.map { it.id }
+            val newHidden = newCats.filterNot { isDefaultVisible(it.name) }.map { it.id }
             var h = hidden + newHidden
             // Premier chargement : si aucun nom ne correspond, on n'en masque aucun.
             if (known.isEmpty() && newHidden.size == categories.size) h = emptySet()
@@ -348,7 +379,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun resetAutoGroups() {
-        hidden = categories.filterNot { GroupRules.isDefaultVisible(it.name) }.map { it.id }.toSet()
+        hidden = categories.filterNot { isDefaultVisible(it.name) }.map { it.id }.toSet()
         prefs.hidden = hidden
     }
 
@@ -433,9 +464,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openRemoteInfo() { screen = Screen.RemoteInfo }
     fun closeDiagnostic() { screen = Screen.Home }
 
-    fun toggleLightMode() {
-        lightMode = !lightMode
-        prefs.lightMode = lightMode
+    /** Groupe affiché par défaut : repris dans une rangée DarTV, ou ancienne règle (France/arabe en Info, Sport, Films). */
+    private fun isDefaultVisible(name: String) = Sections.covers(name) || GroupRules.isDefaultVisible(name)
+
+    /** Léger → Compact → Logos → Léger. */
+    fun nextDisplayMode() {
+        displayMode = DisplayMode.entries[(displayMode.ordinal + 1) % DisplayMode.entries.size]
+        prefs.display = displayMode.name
     }
 
     fun toggleAutoResume() {
