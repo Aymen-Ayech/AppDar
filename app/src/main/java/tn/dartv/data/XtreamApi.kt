@@ -89,6 +89,7 @@ class XtreamApi(private val account: Account) {
         } catch (e: Exception) {
             throw XtreamException("Réponse du serveur invalide")
         }
+        rememberZone(json)
         val info = json.optJSONObject("user_info") ?: throw XtreamException("Identifiants incorrects")
         if (info.optInt("auth", 0) != 1) throw XtreamException("Identifiants incorrects")
         val status = info.optString("status", "Active")
@@ -129,6 +130,21 @@ class XtreamApi(private val account: Account) {
         }
     }
 
+    /** Fuseau du serveur (pour corriger les horodatages du programme, voir [EpgTime]). */
+    @Volatile private var serverZone: java.util.TimeZone? = null
+    @Volatile private var zoneKnown = false
+
+    private fun rememberZone(json: JSONObject) {
+        val id = json.optJSONObject("server_info")?.optString("timezone").orEmpty()
+        if (id.isNotBlank()) serverZone = java.util.TimeZone.getTimeZone(id)
+        zoneKnown = true
+    }
+
+    private fun zone(): java.util.TimeZone? {
+        if (!zoneKnown) runCatching { rememberZone(JSONObject(fetch(apiUrl(null)))) }.onFailure { zoneKnown = true }
+        return serverZone
+    }
+
     fun shortEpg(streamId: Int, limit: Int = 3): List<EpgEntry> {
         val json = JSONObject(fetch(apiUrl("get_short_epg", "&stream_id=$streamId&limit=$limit")))
         val arr = json.optJSONArray("epg_listings") ?: return emptyList()
@@ -137,7 +153,13 @@ class XtreamApi(private val account: Account) {
             val title = decode(o.optString("title"))
             val start = o.optString("start_timestamp").toLongOrNull() ?: return@mapNotNull null
             val end = o.optString("stop_timestamp").toLongOrNull() ?: return@mapNotNull null
-            EpgEntry(title, start * 1000, end * 1000, decode(o.optString("description")))
+            val z = zone()
+            EpgEntry(
+                title,
+                EpgTime.fix(start * 1000, o.optString("start"), z),
+                EpgTime.fix(end * 1000, o.optString("end").ifBlank { o.optString("stop") }, z),
+                decode(o.optString("description")),
+            )
         }
     }
 
