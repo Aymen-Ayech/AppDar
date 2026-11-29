@@ -167,6 +167,7 @@ class ScreenshotTest {
                             EpgEntry("Ligue 1 : PSG – OM", now - 1_800_000, now + 3_600_000),
                             EpgEntry("Le Club : après-match", now + 3_600_000, now + 7_200_000),
                         ),
+                        tech = "Réel : 3840×2160 (4K) · 50 i/s · HEVC      Débit : 14,8 Mb/s",
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
