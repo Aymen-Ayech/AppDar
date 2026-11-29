@@ -18,6 +18,12 @@ class SectionsTest {
         assertEquals(Sections.channelKey("FR: TF1 HD"), Sections.channelKey("FR| TF1 ᴿᴬᵂ"))
     }
 
+    @Test fun prefixIsNotAQualityAndBallSpellingMerges() {
+        assertEquals(2, Sections.qualityScore("8K: beIN SP⚽RTS 1 SD"))
+        assertEquals(Sections.channelKey("AR: beIN SPORTS 1 HD"), Sections.channelKey("8K: beIN SP⚽RTS 1 SD"))
+        assertEquals(Sections.channelKey("AR: beIN SPORTS 1 HD"), Sections.channelKey("8K: beIN SP⚽️RTS 1 SD"))
+    }
+
     @Test fun separatorsAreSkipped() {
         assertTrue(Sections.isSeparator("######## SPORTS FR ########"))
         assertFalse(Sections.isSeparator("FR: TF1 HD"))

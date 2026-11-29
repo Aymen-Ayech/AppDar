@@ -171,13 +171,7 @@ private fun TopBar(vm: AppViewModel, tab: Tab, focusFirst: Boolean, focus: Focus
         Modifier.fillMaxWidth().padding(start = SidePad, end = SidePad, top = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            "DarTV",
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-        )
-        Spacer(Modifier.width(20.dp))
+        // Pas de titre « DarTV » ici : les 9 onglets et l'heure tiennent ainsi sur une ligne.
         TabRow(selectedTabIndex = tab.ordinal, modifier = Modifier.weight(1f)) {
             Tab.entries.forEach { t ->
                 TvTab(

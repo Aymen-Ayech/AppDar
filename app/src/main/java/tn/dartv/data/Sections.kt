@@ -105,11 +105,14 @@ object Sections {
 
     /** Nom sans préfixe pays ni mentions de qualité : « VIP: CANAL+ SPORT 1 ᴴᴰ » → « CANAL+ SPORT 1 ». */
     fun channelKey(name: String): String = keyCache.getOrPut(name) {
-        val n = normalize(name).replace(prefix, "")
+        val n = bare(name)
         n.replace(junk, " ").replace(quality, " ").replace(spaces, " ").trim()
     }
 
     /** Plus c'est haut, meilleure est la qualité. HEVC passe après, car plus lourd à décoder. */
+    /** Nom normalisé sans préfixe (« 8K: », « VIP: »…), ballon remis en O (« beIN SP⚽RTS »). */
+    private fun bare(name: String): String = normalize(name).replace("⚽", "O").replace(prefix, "")
+
     private val q4k = Regex("\\b(8K|4K|UHD|2160P|3840P)\\b")
     private val qFhd = Regex("\\b(FHD|1080P)\\b")
     private val qHd = Regex("\\bHD\\b|720P")
@@ -128,7 +131,8 @@ object Sections {
 
     /** Qualité lue dans le nom de la chaîne, sinon dans celui de son groupe (« AR| NEWS LQ »). */
     fun qualityScore(name: String, groupName: String = ""): Int {
-        val n = normalize(name)
+        // Sans le préfixe : « 8K: beIN SPORTS 1 SD » est une chaîne SD, pas 8K.
+        val n = bare(name)
         val base = tagScore(n) ?: tagScore(normalize(groupName)) ?: 3
         return base - if (qHevc.containsMatchIn(n) || qHevc.containsMatchIn(normalize(groupName))) 1 else 0
     }
