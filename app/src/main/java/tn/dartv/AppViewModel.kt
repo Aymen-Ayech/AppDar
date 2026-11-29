@@ -447,6 +447,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.Player(channels, index.coerceIn(channels.indices))
     }
 
+    /** Rangée choisie dans le panneau de zapping : re-sélectionnée en revenant à l'accueil. */
+    fun rememberShelf(key: String) {
+        if (key != "__now__") lastShelf = key
+    }
+
     fun markWatched(id: Int) {
         recent = (listOf(id) + recent.filter { it != id }).take(15)
         prefs.recent = recent
@@ -551,15 +556,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Programmes par chaîne (chargés à la demande, ligne par ligne). */
     val epgCache = mutableStateMapOf<Int, List<EpgEntry>>()
     private val epgLoading = mutableSetOf<Int>()
+    private val epgFetchedAt = HashMap<Int, Long>()
     private val epgLimiter = Semaphore(4)
 
+    /** Programme d'une chaîne, redemandé au plus toutes les 30 minutes. */
     fun requestEpg(id: Int) {
-        if (id in epgCache || !epgLoading.add(id)) return
+        val fresh = System.currentTimeMillis() - (epgFetchedAt[id] ?: 0L) < 30 * 60_000L
+        if ((id in epgCache && fresh) || !epgLoading.add(id)) return
         viewModelScope.launch {
             val list = epgLimiter.withPermit {
                 withContext(Dispatchers.IO) { runCatching { api?.shortEpg(id, limit = 12) }.getOrNull().orEmpty() }
             }
             epgCache[id] = list
+            epgFetchedAt[id] = System.currentTimeMillis()
             epgLoading.remove(id)
         }
     }

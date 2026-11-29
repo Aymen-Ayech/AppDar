@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,6 +64,8 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import tn.dartv.AppViewModel
 import tn.dartv.Screen
+import tn.dartv.Shelf
+import tn.dartv.Tab
 import tn.dartv.data.EpgEntry
 import tn.dartv.data.XtreamApi
 import java.text.SimpleDateFormat
@@ -73,9 +76,18 @@ import java.util.Locale
 @Composable
 fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
     val context = LocalContext.current
-    val channels = state.channels
+    // Liste parcourue avec haut / bas : celle d'où vient la chaîne, ou le groupe choisi dans le panneau.
+    var channels by remember { mutableStateOf(state.channels) }
     var index by remember { mutableIntStateOf(state.index) }
     val channel = channels[index]
+
+    // Panneau de zapping (Retour pendant la lecture).
+    var panel by remember { mutableStateOf(false) }
+    var panelKey by remember { mutableIntStateOf(0) }
+    var groups by remember { mutableStateOf(emptyList<Shelf>()) }
+    var groupIndex by remember { mutableIntStateOf(0) }
+    var row by remember { mutableIntStateOf(0) }
+    var shelfKey by remember { mutableStateOf(vm.lastShelf) }
 
     var ext by remember { mutableStateOf(vm.prefs.format) }
     var triedOther by remember { mutableStateOf(false) }
@@ -123,7 +135,56 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
     fun zap(delta: Int) {
         index = (index + delta).mod(channels.size)
         resetForChannel()
-        showOverlay()
+        if (!panel) showOverlay()
+    }
+
+    fun rowOfPlaying(g: Shelf) = g.channels.indexOfFirst { it.id == channel.id }.coerceAtLeast(0)
+
+    fun openPanel() {
+        var gs = vm.shelves(vm.selectedTab).ifEmpty { vm.shelves(Tab.HOME) }
+        var gi = gs.indexOfFirst { g -> g.key == shelfKey && g.channels.any { it.id == channel.id } }
+        if (gi < 0) gi = gs.indexOfFirst { g -> g.channels.any { it.id == channel.id } }
+        if (gi < 0) {
+            gs = listOf(Shelf("__now__", vm.groupLabel(channel.categoryId).ifBlank { "Chaînes" }, channels)) + gs
+            gi = 0
+        }
+        groups = gs
+        groupIndex = gi
+        row = rowOfPlaying(gs[gi])
+        overlay = false
+        panel = true
+        panelKey++
+    }
+
+    fun panelKeys(key: Key): Boolean {
+        val g = groups.getOrNull(groupIndex) ?: return false
+        when (key) {
+            Key.DirectionUp -> row = (row - 1).coerceAtLeast(0)
+            Key.DirectionDown -> row = (row + 1).coerceAtMost(g.channels.size - 1)
+            Key.DirectionLeft, Key.DirectionRight -> {
+                groupIndex = (groupIndex + if (key == Key.DirectionRight) 1 else -1).mod(groups.size)
+                row = rowOfPlaying(groups[groupIndex])
+            }
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                val pick = g.channels.getOrNull(row) ?: return true
+                if (pick.id == channel.id && error == null) {
+                    panel = false
+                } else {
+                    channels = g.channels
+                    index = row
+                    shelfKey = g.key
+                    vm.rememberShelf(g.key)
+                    resetForChannel()
+                    error = null
+                    retryKey++
+                }
+            }
+            Key.ChannelUp -> zap(-1)
+            Key.ChannelDown -> zap(1)
+            else -> return false
+        }
+        panelKey++
+        return true
     }
 
     fun retry() {
@@ -238,14 +299,23 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
         }
     }
 
+    // Fermeture automatique du panneau après 10 s sans appui.
+    LaunchedEffect(panelKey, panel) {
+        if (panel) {
+            delay(10_000)
+            panel = false
+        }
+    }
+
+    // Retour : plein écran, puis panneau de zapping, puis accueil.
     BackHandler {
-        if (overlay) overlay = false else vm.closePlayer(channel.id)
+        if (panel) vm.closePlayer(channel.id) else openPanel()
     }
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
@@ -253,6 +323,7 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
             .focusable()
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (panel) return@onKeyEvent panelKeys(e.key)
                 when (e.key) {
                     Key.DirectionUp, Key.ChannelUp -> { zap(-1); true }
                     Key.DirectionDown, Key.ChannelDown -> { zap(1); true }
@@ -274,6 +345,22 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
                 }
             },
     ) {
+        val listWidth = maxWidth * 0.56f
+        val videoWidth = maxWidth - listWidth - 48.dp
+        val videoHeight = videoWidth * 9f / 16f
+        val videoTop = 24.dp
+        // Même vue vidéo en plein écran et en petit : le flux n'est pas coupé.
+        Box(
+            if (panel) {
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = videoTop, end = 24.dp)
+                    .size(videoWidth, videoHeight)
+                    .border(2.dp, Accent)
+            } else {
+                Modifier.fillMaxSize()
+            },
+        ) {
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -314,17 +401,30 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
 
         error?.let {
             Text(
-                it,
-                style = MaterialTheme.typography.titleLarge,
+                if (panel) "Chaîne indisponible pour le moment." else it,
+                style = if (panel) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
                 color = Color.White,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .background(Color(0xCC000000))
-                    .padding(24.dp),
+                    .padding(if (panel) 10.dp else 24.dp),
+            )
+        }
+        }
+
+        if (panel && groups.isNotEmpty()) {
+            ZapPanel(
+                vm = vm,
+                groups = groups,
+                groupIndex = groupIndex,
+                row = row,
+                playingId = channel.id,
+                listWidth = listWidth,
+                videoBottom = videoTop + videoHeight,
             )
         }
 
-        if (overlay) {
+        if (overlay && !panel) {
             Overlay(
                 number = index + 1,
                 total = channels.size,
@@ -442,7 +542,7 @@ internal fun Overlay(
                 Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     Hint("↑ ↓  chaîne précédente / suivante")
                     Hint("→  ${if (favorite) "retirer des" else "ajouter aux"} favoris")
-                    Hint("Retour  accueil")
+                    Hint("Retour  liste des chaînes")
                 }
             }
         }
