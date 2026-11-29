@@ -46,7 +46,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.VideoSize
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -104,8 +109,22 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
     var epg by remember { mutableStateOf<List<EpgEntry>>(emptyList()) }
     var startedAt by remember { mutableStateOf(0L) }
 
+    // Résolution reçue (lue par le lecteur) et débit en direct (octets comptés au téléchargement).
+    var videoSize by remember { mutableStateOf("") }
+    var bitrate by remember { mutableStateOf<String?>(null) }
+    val bytesIn = remember { java.util.concurrent.atomic.AtomicLong(0) }
+
     val player = remember {
+        val counter = object : TransferListener {
+            override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+            override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+            override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+                bytesIn.addAndGet(bytesTransferred.toLong())
+            }
+            override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        }
         val http = DefaultHttpDataSource.Factory()
+            .setTransferListener(counter)
             .setUserAgent(XtreamApi.USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(12_000)
@@ -213,6 +232,10 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
                 }
             }
 
+            override fun onVideoSizeChanged(size: VideoSize) {
+                videoSize = describeVideo(size, player.videoFormat)
+            }
+
             override fun onPlayerError(e: PlaybackException) {
                 val name = channels[index].name
                 when {
@@ -278,6 +301,7 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
             player.stop() // libère la connexion avant de réessayer
             delay(listOf(1_500L, 3_000L, 5_000L, 8_000L, 10_000L)[(attempt - 1).coerceAtMost(4)])
         }
+        videoSize = ""
         val item = MediaItem.Builder()
             .setUri(vm.streamUrl(channel, ext))
             .apply { if (ext == "m3u8") setMimeType(MimeTypes.APPLICATION_M3U8) }
@@ -294,12 +318,31 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
         epg = emptyList()
         delay(400) // évite des requêtes inutiles en zappant vite
         epg = vm.loadEpg(channel.id)
+        // Pas de programme pour cette version (souvent la 4K) : celui d'une autre version.
+        if (epg.isEmpty()) vm.requestEpg(channel.id)
     }
 
     LaunchedEffect(overlayKey, overlay) {
         if (overlay) {
             delay(5_000)
             overlay = false
+        }
+    }
+
+    // Débit : relevé une fois par seconde, seulement quand le bandeau est affiché.
+    LaunchedEffect(overlay) {
+        bitrate = null
+        if (!overlay) return@LaunchedEffect
+        var last = bytesIn.get()
+        var t = System.nanoTime()
+        while (true) {
+            delay(1_000)
+            val now = System.nanoTime()
+            val b = bytesIn.get()
+            val mbps = (b - last) * 8.0 / ((now - t) / 1e9) / 1e6
+            bitrate = String.format(Locale.FRANCE, "%.1f Mb/s", mbps)
+            last = b
+            t = now
         }
     }
 
@@ -435,7 +478,11 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
                 name = channel.name,
                 icon = channel.icon,
                 favorite = vm.isFavorite(channel.id),
-                epg = epg,
+                epg = epg.ifEmpty { vm.epgCache[channel.id].orEmpty() },
+                tech = listOfNotNull(
+                    videoSize.takeIf { it.isNotEmpty() }?.let { "Réel : $it" },
+                    "Débit : ${bitrate ?: "…"}",
+                ).joinToString("      "),
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -450,6 +497,7 @@ internal fun Overlay(
     icon: String?,
     favorite: Boolean,
     epg: List<EpgEntry>,
+    tech: String,
     modifier: Modifier,
 ) {
     val hm = remember { SimpleDateFormat("HH:mm", Locale.FRANCE) }
@@ -542,7 +590,9 @@ internal fun Overlay(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
+                Text(tech, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color(0xFFB4BAC6))
+                Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     Hint("↑ ↓  chaîne précédente / suivante")
                     Hint("→  ${if (favorite) "retirer des" else "ajouter aux"} favoris")
@@ -551,6 +601,26 @@ internal fun Overlay(
             }
         }
     }
+}
+
+/** « 3840×2160 (4K) · 50 i/s · HEVC » d'après ce que le lecteur décode réellement. */
+private fun describeVideo(size: VideoSize, format: Format?): String {
+    if (size.width <= 0 || size.height <= 0) return ""
+    val h = minOf(size.width, size.height)
+    val label = when {
+        h >= 2000 -> "4K"
+        h >= 1000 -> "Full HD"
+        h >= 700 -> "HD"
+        else -> "SD"
+    }
+    val fps = format?.frameRate?.takeIf { it > 0 }?.let { " · ${Math.round(it)} i/s" } ?: ""
+    val codec = when (format?.sampleMimeType) {
+        MimeTypes.VIDEO_H265 -> " · HEVC"
+        MimeTypes.VIDEO_H264 -> " · H.264"
+        MimeTypes.VIDEO_MPEG2 -> " · MPEG-2"
+        else -> ""
+    }
+    return "${size.width}×${size.height} ($label)$fps$codec"
 }
 
 @Composable
