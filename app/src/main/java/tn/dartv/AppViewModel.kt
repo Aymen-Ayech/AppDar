@@ -564,13 +564,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val fresh = System.currentTimeMillis() - (epgFetchedAt[id] ?: 0L) < 30 * 60_000L
         if ((id in epgCache && fresh) || !epgLoading.add(id)) return
         viewModelScope.launch {
-            val list = epgLimiter.withPermit {
-                withContext(Dispatchers.IO) { runCatching { api?.shortEpg(id, limit = 12) }.getOrNull().orEmpty() }
+            suspend fun fetch(sid: Int) = epgLimiter.withPermit {
+                withContext(Dispatchers.IO) { runCatching { api?.shortEpg(sid, limit = 12) }.getOrNull().orEmpty() }
+            }
+            var list = fetch(id)
+            // Le fournisseur n'a souvent pas de programme pour la version 4K :
+            // on prend celui d'une autre version de la même chaîne (HD, VIP…).
+            if (list.isEmpty()) {
+                for (alt in otherVersions(id).take(3)) {
+                    list = fetch(alt)
+                    if (list.isNotEmpty()) break
+                }
             }
             epgCache[id] = list
             epgFetchedAt[id] = System.currentTimeMillis()
             epgLoading.remove(id)
         }
+    }
+
+    /** Autres versions d'une chaîne (même nom sans qualité, même pays), préparées en arrière-plan. */
+    @Volatile private var versions: Map<String, List<Int>> = emptyMap()
+
+    private fun versionKey(ch: Channel): String =
+        "${categoryById.value[ch.categoryId]?.let { GroupRules.country(it.name) }}|${Sections.channelKey(ch.name)}"
+
+    private fun otherVersions(id: Int): List<Int> {
+        val ch = channelsById[id] ?: return emptyList()
+        return versions[versionKey(ch)].orEmpty().filter { it != id }
     }
 
     private fun matches(code: Int?, value: Int?) = code == null || (code == -1 && value == null) || code == value
@@ -591,6 +611,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val m = HashMap<Int, String>(streams.size * 2)
             for (ch in streams) m[ch.id] = normalize(ch.name)
             searchKeys = m
+            val cats = categories.associate { it.id to GroupRules.country(it.name) }
+            val v = HashMap<String, MutableList<Int>>()
+            for (ch in streams) {
+                if (Sections.isSeparator(ch.name)) continue
+                v.getOrPut("${cats[ch.categoryId]}|${Sections.channelKey(ch.name)}") { ArrayList(2) }.add(ch.id)
+            }
+            versions = v
         }
     }
 

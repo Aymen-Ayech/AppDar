@@ -63,6 +63,8 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import tn.dartv.AppViewModel
+import tn.dartv.FAVORITES
+import tn.dartv.RECENT
 import tn.dartv.Screen
 import tn.dartv.Shelf
 import tn.dartv.Tab
@@ -143,6 +145,8 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
     fun openPanel() {
         var gs = vm.shelves(vm.selectedTab).ifEmpty { vm.shelves(Tab.HOME) }
         var gi = gs.indexOfFirst { g -> g.key == shelfKey && g.channels.any { it.id == channel.id } }
+        // Sinon la rangée thématique qui contient la chaîne, avant Favoris et Récents.
+        if (gi < 0) gi = gs.indexOfFirst { g -> g.key != FAVORITES && g.key != RECENT && g.channels.any { it.id == channel.id } }
         if (gi < 0) gi = gs.indexOfFirst { g -> g.channels.any { it.id == channel.id } }
         if (gi < 0) {
             gs = listOf(Shelf("__now__", vm.groupLabel(channel.categoryId).ifBlank { "Chaînes" }, channels)) + gs
