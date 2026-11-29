@@ -138,6 +138,12 @@ fun HomeScreen(vm: AppViewModel) {
             val columnState = rememberLazyListState(
                 initialFirstVisibleItemIndex = if (fromMovie) 0 else returnShelf?.let { it + extra } ?: 0,
             )
+            // Les rangées de films arrivent après l'ouverture de l'onglet : on remonte en haut pour
+            // les montrer (sinon la liste reste calée sur les chaînes, insérées avant elles).
+            val firstRowKey = movieRows.firstOrNull()?.key
+            LaunchedEffect(firstRowKey) {
+                if (films && firstRowKey != null && focusedMovie.value == null && focused.value == null) columnState.scrollToItem(0)
+            }
             val onMovieFocus: (tn.dartv.data.Movie, String) -> Unit = { m, row ->
                 focusedMovie.value = m
                 focusedShelf.value = row
