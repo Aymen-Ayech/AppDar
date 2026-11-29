@@ -70,6 +70,11 @@ class Prefs(context: Context) {
         get() = sp.getString("vodResume", "[]")!!
         set(v) = sp.edit().putString("vodResume", v).apply()
 
+    /** Séries en cours (dernier épisode et position), la plus récente d'abord. */
+    var seriesResume: String
+        get() = sp.getString("seriesResume", "[]")!!
+        set(v) = sp.edit().putString("seriesResume", v).apply()
+
     /** Heure de la dernière mise à jour complète de la liste. */
     var lastRefresh: Long
         get() = sp.getLong("lastRefresh", 0)

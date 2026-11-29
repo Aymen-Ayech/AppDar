@@ -91,7 +91,12 @@ fun MovieRowView(
 }
 
 @Composable
-fun MovieCard(m: Movie, progress: Float?, modifier: Modifier = Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
+fun MovieCard(m: Movie, progress: Float?, modifier: Modifier = Modifier, onFocus: () -> Unit, onClick: () -> Unit) =
+    PosterCard(m.title, m.icon, progress, modifier, onFocus, onClick)
+
+/** Affiche verticale (film ou série) avec son titre dessous et, si commencé, une barre de progression. */
+@Composable
+fun PosterCard(title: String, icon: String?, progress: Float?, modifier: Modifier = Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Column(Modifier.width(124.dp)) {
         Card(
@@ -109,7 +114,7 @@ fun MovieCard(m: Movie, progress: Float?, modifier: Modifier = Modifier, onFocus
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 // Titre en dessous de l'affiche : visible tant que l'affiche charge ou si elle manque.
                 Text(
-                    m.title,
+                    title,
                     fontSize = 13.sp,
                     color = Color.White.copy(alpha = 0.7f),
                     textAlign = TextAlign.Center,
@@ -117,9 +122,9 @@ fun MovieCard(m: Movie, progress: Float?, modifier: Modifier = Modifier, onFocus
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(8.dp),
                 )
-                if (m.icon != null) {
+                if (icon != null) {
                     // Affichée à la taille de la carte : Coil la décode petite (léger pour la box).
-                    AsyncImage(m.icon, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    AsyncImage(icon, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
                 if (progress != null) {
                     Box(
@@ -129,7 +134,7 @@ fun MovieCard(m: Movie, progress: Float?, modifier: Modifier = Modifier, onFocus
             }
         }
         Text(
-            m.title,
+            title,
             fontSize = 12.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
             color = if (focused) Color.White else Dim,
@@ -193,44 +198,53 @@ fun BrowseCard(count: Int, onClick: () -> Unit) {
 }
 
 /**
- * Onglet « Parcourir » : catégories à gauche (texte seulement), films de la catégorie choisie à droite.
- * Une seule catégorie est chargée à la fois.
+ * Onglet « Parcourir » : catégories de films puis de séries à gauche (texte seulement),
+ * affiches de la catégorie choisie à droite. Une seule catégorie est chargée à la fois.
  */
 @Composable
 fun VodBrowsePane(vm: AppViewModel) {
-    val cats = vm.vodCategories
-    var current by remember(cats.isNotEmpty()) { mutableStateOf(cats.firstOrNull()) }
+    val films = vm.vodCategories
+    val series = vm.seriesCategories
+    // Clé « f:<id> » pour un film, « s:<id> » pour une série.
+    var current by remember { mutableStateOf<String?>(null) }
     var movies by remember { mutableStateOf<List<Movie>>(emptyList()) }
+    var shows by remember { mutableStateOf<List<tn.dartv.data.Series>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
-    if (cats.isEmpty()) {
+    if (films.isEmpty() && series.isEmpty()) {
         Text("Chargement des catégories…", color = Dim, modifier = Modifier.padding(start = 56.dp, top = 24.dp))
         return
     }
+    val key = current ?: films.firstOrNull()?.let { "f:${it.id}" } ?: series.firstOrNull()?.let { "s:${it.id}" }
 
-    LaunchedEffect(current?.id) {
-        val c = current ?: return@LaunchedEffect
+    LaunchedEffect(key) {
+        val k = key ?: return@LaunchedEffect
         delay(400) // pas de chargement en descendant vite dans la liste
         loading = true
-        movies = vm.moviesOf(c.id)
+        if (k.startsWith("f:")) { shows = emptyList(); movies = vm.moviesOf(k.substring(2)) }
+        else { movies = emptyList(); shows = vm.seriesOf(k.substring(2)) }
         loading = false
     }
+
+    val title = films.firstOrNull { "f:${it.id}" == key }?.let { prettyCategory(it) }
+        ?: series.firstOrNull { "s:${it.id}" == key }?.let { prettyCategory(it) } ?: ""
+    val count = if (key?.startsWith("s:") == true) shows.size else movies.size
     Row(Modifier.fillMaxSize().padding(top = 12.dp)) {
         LazyColumn(
             Modifier.width(320.dp).fillMaxHeight().background(Panel.copy(alpha = 0.7f)),
             contentPadding = PaddingValues(vertical = 12.dp),
         ) {
-            itemsIndexed(cats, key = { _, c -> c.id }) { _, c ->
-                CategoryItem(
-                    c,
-                    selected = c.id == current?.id,
-                    modifier = Modifier,
-                    onFocus = { current = c },
-                )
+            if (films.isNotEmpty()) item(key = "h_f") { BrowseHeader("Films") }
+            itemsIndexed(films, key = { _, c -> "f" + c.id }) { _, c ->
+                CategoryItem(c, selected = key == "f:${c.id}", modifier = Modifier, onFocus = { current = "f:${c.id}" })
+            }
+            if (series.isNotEmpty()) item(key = "h_s") { BrowseHeader("Séries") }
+            itemsIndexed(series, key = { _, c -> "s" + c.id }) { _, c ->
+                CategoryItem(c, selected = key == "s:${c.id}", modifier = Modifier, onFocus = { current = "s:${c.id}" })
             }
         }
-        Column(Modifier.weight(1f).fillMaxHeight().padding(start = 28.dp, top = 24.dp, end = 20.dp)) {
+        Column(Modifier.weight(1f).fillMaxHeight().padding(start = 28.dp, top = 12.dp, end = 20.dp)) {
             Text(
-                (current?.let { prettyCategory(it) } ?: "") + if (!loading && movies.isNotEmpty()) "  ·  ${movies.size} films" else "",
+                title + if (!loading && count > 0) "  ·  $count ${if (key?.startsWith("s:") == true) "séries" else "films"}" else "",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,
@@ -238,20 +252,31 @@ fun VodBrowsePane(vm: AppViewModel) {
             Spacer(Modifier.height(10.dp))
             when {
                 loading -> Text("Chargement…", color = Dim)
-                movies.isEmpty() -> Text("Aucun film dans cette catégorie.", color = Dim)
+                count == 0 -> Text("Rien dans cette catégorie.", color = Dim)
                 else -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(124.dp),
                     contentPadding = PaddingValues(top = 12.dp, bottom = 40.dp, start = 8.dp, end = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    gridItemsIndexed(movies, key = { i, m -> "$i-${m.id}" }) { _, m ->
-                        MovieCard(m, null, onFocus = {}, onClick = { vm.playMovie(m) })
+                    if (key?.startsWith("s:") == true) {
+                        gridItemsIndexed(shows, key = { i, x -> "$i-${x.id}" }) { _, x ->
+                            PosterCard(x.title, x.cover, null, onFocus = {}, onClick = { vm.openSeries(x) })
+                        }
+                    } else {
+                        gridItemsIndexed(movies, key = { i, m -> "$i-${m.id}" }) { _, m ->
+                            MovieCard(m, null, onFocus = {}, onClick = { vm.playMovie(m) })
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun BrowseHeader(text: String) {
+    Text(text.uppercase(), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, color = Gold, modifier = Modifier.padding(start = 24.dp, top = 10.dp, bottom = 6.dp))
 }
 
 @Composable

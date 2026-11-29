@@ -61,7 +61,9 @@ fun DarTvApp(vm: AppViewModel) {
                 Screen.SystemCheck -> SystemCheckScreen(vm)
                 Screen.RemoteInfo -> RemoteInfoScreen(vm)
                 is Screen.Player -> PlayerScreen(vm, s)
-                is Screen.MoviePlayer -> MoviePlayerScreen(vm, s)
+                // Un lecteur neuf par film / épisode (l'épisode suivant remplace le précédent).
+                is Screen.MoviePlayer -> androidx.compose.runtime.key(s.movie.id) { MoviePlayerScreen(vm, s) }
+                is Screen.SeriesDetail -> androidx.compose.runtime.key(s.series.id) { SeriesScreen(vm, s.series) }
             }
         }
       }

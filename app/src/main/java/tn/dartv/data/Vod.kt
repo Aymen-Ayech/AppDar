@@ -12,6 +12,10 @@ data class Movie(
     val ext: String,
     val added: Long,
     val categoryId: String,
+    /** Épisode de série : série, saison et numéro (0 pour un film). */
+    val seriesId: Int = 0,
+    val season: Int = 0,
+    val episode: Int = 0,
 ) {
     /** « FR - Warrior Kid (2026) » → « Warrior Kid ». */
     val title: String get() = Vod.cleanTitle(name)
@@ -56,6 +60,21 @@ object Vod {
         Rule("k_netflix", "Netflix Kids", "^NETFLIX KIDS", "kids"),
         Rule("k_disney", "Disney+", "^DISNEY\\+ KIDS MOVIES", "kids"),
         Rule("k_ar_sub", "Enfants (arabe sous-titré)", "افلام اطفال مترجم", "kids"),
+        // Onglet Séries (catégories de séries du fournisseur)
+        Rule("s_fr_new", "Nouveaux épisodes", "^FRANCE DERNIER AJOUT", "series"),
+        Rule("s_fr", "Séries françaises", "^FRANCE SERIES", "series"),
+        Rule("s_tn", "Séries tunisiennes", "مسلسلات تونسي", "series"),
+        Rule("s_ar_now", "En ce moment (arabe)", "يعرض الان عربي", "series"),
+        Rule("s_ramadan", "Ramadan : Tunisie, Algérie, Libye", "رمضانك تونسي", "series"),
+        Rule("s_tr_dub", "Séries turques (doublées)", "مسلسلات تركية مدبلج", "series"),
+        Rule("s_tr_now", "Turques en ce moment (sous-titrées)", "يعرض الان تركي مترجم", "series"),
+        Rule("s_eg", "Séries égyptiennes", "مسلسلات مصري", "series"),
+        Rule("s_netflix", "Netflix", "^FRANCE NETFLIX", "series"),
+        Rule("s_doc", "Documentaires", "^FRANCE DOCUMENTAIRE", "series"),
+        // Onglet Enfants : séries
+        Rule("ks_fr", "Séries pour enfants", "^FRANCE ENFANTS", "kids_series"),
+        Rule("ks_ar", "Dessins animés en arabe (séries)", "مسلسلات اطفال مدبلج", "kids_series"),
+        Rule("ks_tn", "Séries enfants tunisiennes", "مسلسلات اطفال تونسي", "kids_series"),
     )
 
     private val heavy = Regex("4K|3840|DOLBY|HDR|UHD")
@@ -76,7 +95,7 @@ object Vod {
             val n = Sections.normalize(c.name)
             when {
                 n.startsWith("FR") -> 0
-                n.contains("افلام") || n.contains("مسرحي") -> 1
+                n.contains("افلام") || n.contains("مسلسلات") || n.contains("مسرحي") || n.contains("يعرض") || n.contains("رمضان") -> 1
                 else -> 2
             }
         }

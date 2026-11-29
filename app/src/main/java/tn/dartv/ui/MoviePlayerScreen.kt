@@ -119,8 +119,12 @@ fun MoviePlayerScreen(vm: AppViewModel, state: Screen.MoviePlayer) {
                     duration = player.duration.coerceAtLeast(0)
                 }
                 if (s == Player.STATE_ENDED) {
-                    vm.saveResume(movie, 0, 0) // fini : retiré de « Reprendre »
-                    vm.closeMovie()
+                    when {
+                        // Épisode fini : le suivant démarre tout seul.
+                        state.next.isNotEmpty() -> vm.playNext(state.next)
+                        movie.seriesId > 0 -> { vm.finishSeries(movie.seriesId); vm.closeMovie(movie) }
+                        else -> { vm.saveResume(movie, 0, 0); vm.closeMovie() } // film fini : retiré de « Reprendre »
+                    }
                 }
             }
 
@@ -183,7 +187,7 @@ fun MoviePlayerScreen(vm: AppViewModel, state: Screen.MoviePlayer) {
 
     BackHandler {
         save()
-        vm.closeMovie()
+        vm.closeMovie(movie)
     }
 
     val focus = remember { FocusRequester() }
@@ -269,7 +273,7 @@ fun MoviePlayerScreen(vm: AppViewModel, state: Screen.MoviePlayer) {
                     Text(if (playing) "▶" else "❚❚", fontSize = 22.sp, color = Color.White)
                     Spacer(Modifier.width(14.dp))
                     Text(
-                        movie.title + (movie.year?.let { "  ($it)" } ?: ""),
+                        if (movie.seriesId > 0) movie.name else movie.title + (movie.year?.let { "  ($it)" } ?: ""),
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,

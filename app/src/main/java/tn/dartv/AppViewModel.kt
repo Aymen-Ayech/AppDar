@@ -26,6 +26,11 @@ import tn.dartv.data.Movie
 import tn.dartv.data.MovieInfo
 import tn.dartv.data.MovieRow
 import tn.dartv.data.Resume
+import tn.dartv.data.Episode
+import tn.dartv.data.Series
+import tn.dartv.data.SeriesData
+import tn.dartv.data.SeriesResume
+import tn.dartv.data.SeriesRow
 import tn.dartv.data.Vod
 import tn.dartv.data.Prefs
 import tn.dartv.data.Sections
@@ -43,7 +48,9 @@ sealed interface Screen {
     data object SystemCheck : Screen
     data object RemoteInfo : Screen
     data class Player(val channels: List<Channel>, val index: Int) : Screen
-    data class MoviePlayer(val movie: Movie, val startMs: Long) : Screen
+    /** [next] : épisodes suivants, lancés à la fin de celui-ci. */
+    data class MoviePlayer(val movie: Movie, val startMs: Long, val next: List<Movie> = emptyList()) : Screen
+    data class SeriesDetail(val series: Series) : Screen
 }
 
 const val FAVORITES = "__fav__"
@@ -286,6 +293,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Films : catalogue et reprise propres à ce compte.
         vodDir.listFiles()?.forEach { it.delete() }
         vodRows.clear(); vodRowsAt.clear(); rawVodCategories = emptyList(); vodCategories = emptyList(); resumeList = emptyList()
+        seriesRows.clear(); seriesRowsAt.clear(); rawSeriesCategories = emptyList(); seriesCategories = emptyList(); seriesResumeList = emptyList()
         world = World.LIVE
         vodState = VodState.IDLE
         screen = Screen.Login
@@ -434,7 +442,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun goToTab(t: Tab) {
         world = World.LIVE
-        if (screen is Screen.Player || screen is Screen.MoviePlayer || screen == Screen.Groups || screen == Screen.Diagnostic || screen == Screen.SystemCheck || screen == Screen.RemoteInfo) {
+        if (screen is Screen.Player || screen is Screen.MoviePlayer || screen is Screen.SeriesDetail || screen == Screen.Groups || screen == Screen.Diagnostic || screen == Screen.SystemCheck || screen == Screen.RemoteInfo) {
             nowPlaying = null
             screen = Screen.Home
         }
@@ -724,7 +732,133 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return info
     }
 
-    fun movieUrl(m: Movie): String = api?.movieUrl(m.id, m.ext) ?: ""
+    fun movieUrl(m: Movie): String =
+        (if (m.seriesId > 0) api?.episodeUrl(m.id, m.ext) else api?.movieUrl(m.id, m.ext)) ?: ""
+
+    // ---------- Séries ----------
+    val seriesRows = mutableStateMapOf<String, List<SeriesRow>>()
+    private val seriesRowsAt = HashMap<String, Long>()
+    var seriesCategories by mutableStateOf<List<Category>>(emptyList()); private set
+    private var rawSeriesCategories: List<Category> = emptyList()
+    private var seriesCatsAt = 0L
+    var seriesLoading by mutableStateOf(false); private set
+    var seriesResumeList by mutableStateOf(SeriesData.resumeFromJson(prefs.seriesResume)); private set
+    private var currentSeries: Series? = null
+
+    private suspend fun ensureSeriesCategories(client: XtreamApi): List<Category> {
+        if (rawSeriesCategories.isNotEmpty() && System.currentTimeMillis() - seriesCatsAt < 6 * 3_600_000L) return rawSeriesCategories
+        val cats = withContext(Dispatchers.Default) {
+            XtreamApi.parseCategories(cached("series_categories.json") { client.seriesCategoriesJson() })
+        }
+        rawSeriesCategories = cats
+        seriesCategories = Vod.browseOrder(cats)
+        seriesCatsAt = System.currentTimeMillis()
+        return cats
+    }
+
+    /** Rangées de séries d'un onglet (« series » ou « kids_series ») ; gardées 6 h. */
+    fun loadSeries(group: String) {
+        val client = api ?: return
+        if (seriesLoading) return
+        if (seriesRows.containsKey(group) && System.currentTimeMillis() - (seriesRowsAt[group] ?: 0L) < 6 * 3_600_000L) return
+        seriesLoading = true
+        viewModelScope.launch {
+            try {
+                val cats = ensureSeriesCategories(client)
+                val rows = ArrayList<SeriesRow>()
+                for ((rule, cat) in Vod.pick(cats, group)) {
+                    val items = runCatching {
+                        val raw = cached("series_cat_${cat.id}.json") { client.seriesJson(cat.id) }
+                        withContext(Dispatchers.Default) { SeriesData.newest(SeriesData.parseList(raw, cat.id), 30) }
+                    }.getOrDefault(emptyList())
+                    if (items.isNotEmpty()) {
+                        rows += SeriesRow(rule.key, rule.title, cat.id, items)
+                        seriesRows[group] = rows.toList()
+                    }
+                }
+                if (rows.isEmpty()) seriesRows[group] = emptyList()
+                seriesRowsAt[group] = System.currentTimeMillis()
+                DiagLog.info("Séries ($group) : ${cats.size} catégories, ${rows.size} rangées")
+            } catch (e: Exception) {
+                seriesRows[group] = emptyList()
+                DiagLog.error("Séries : ${e.message}")
+            } finally {
+                seriesLoading = false
+            }
+        }
+    }
+
+    fun loadSeriesCategories() {
+        val client = api ?: return
+        if (seriesCategories.isNotEmpty()) return
+        viewModelScope.launch { runCatching { ensureSeriesCategories(client) } }
+    }
+
+    /** Toutes les séries d'une catégorie (« Parcourir »). */
+    suspend fun seriesOf(categoryId: String): List<Series> {
+        val client = api ?: return emptyList()
+        return runCatching {
+            val raw = cached("series_cat_$categoryId.json") { client.seriesJson(categoryId) }
+            withContext(Dispatchers.Default) { SeriesData.newest(SeriesData.parseList(raw, categoryId), Int.MAX_VALUE) }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Épisodes d'une série (gardés 6 h). */
+    suspend fun episodes(s: Series): List<Episode> {
+        val client = api ?: return emptyList()
+        return runCatching {
+            val raw = cached("series_${s.id}.json") { client.seriesInfoJson(s.id) }
+            withContext(Dispatchers.Default) { SeriesData.parseEpisodes(raw) }
+        }.getOrDefault(emptyList())
+    }
+
+    fun openSeries(s: Series) {
+        currentSeries = s
+        screen = Screen.SeriesDetail(s)
+    }
+
+    fun closeSeries() {
+        backFromMovie = true
+        world = World.VOD
+        screen = Screen.Home
+    }
+
+    private fun Episode.asMovie(s: Series) = Movie(
+        id = id, name = "${s.title} · S$season E$num", icon = image ?: s.cover, rating = null, ext = ext, added = 0L,
+        categoryId = s.categoryId, seriesId = s.id, season = season, episode = num,
+    )
+
+    /** Lance un épisode ; les suivants s'enchaînent à la fin. */
+    fun playEpisode(s: Series, all: List<Episode>, index: Int) {
+        currentSeries = s
+        val e = all[index]
+        val r = seriesResumeList.firstOrNull { it.series.id == s.id && it.episodeId == e.id }
+        nowPlaying = null
+        screen = Screen.MoviePlayer(e.asMovie(s), r?.positionMs ?: 0L, all.drop(index + 1).take(40).map { it.asMovie(s) })
+    }
+
+    /** Fin d'un épisode : on passe au suivant. */
+    fun playNext(next: List<Movie>) {
+        if (next.isEmpty()) return
+        screen = Screen.MoviePlayer(next.first(), 0L, next.drop(1))
+    }
+
+    private fun saveSeriesResume(m: Movie, positionMs: Long, durationMs: Long) {
+        val s = currentSeries?.takeIf { it.id == m.seriesId }
+            ?: seriesResumeList.firstOrNull { it.series.id == m.seriesId }?.series ?: return
+        val rest = seriesResumeList.filter { it.series.id != s.id }
+        val r = SeriesResume(s, m.id, m.season, m.episode, positionMs.coerceAtLeast(0), durationMs)
+        seriesResumeList = (listOf(r) + rest).take(20)
+        prefs.seriesResume = SeriesData.resumeToJson(seriesResumeList)
+    }
+
+    /** Dernier épisode d'une série terminé : elle sort de « Reprendre ». */
+    fun finishSeries(seriesId: Int) {
+        seriesResumeList = seriesResumeList.filter { it.series.id != seriesId }
+        prefs.seriesResume = SeriesData.resumeToJson(seriesResumeList)
+    }
+
+    fun resumeOf(s: Series): SeriesResume? = seriesResumeList.firstOrNull { it.series.id == s.id }
 
     fun playMovie(m: Movie) {
         val r = resumeList.firstOrNull { it.movie.id == m.id }
@@ -734,13 +868,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Position retenue (au-delà de 2 min, avant les 5 dernières %) ; film fini = retiré de « Reprendre ». */
     fun saveResume(m: Movie, positionMs: Long, durationMs: Long) {
+        if (m.seriesId > 0) {
+            // Série : on retient l'épisode même tout juste commencé, pour reprendre au bon épisode.
+            if (durationMs > 0 || positionMs > 0) saveSeriesResume(m, positionMs, durationMs)
+            return
+        }
         val rest = resumeList.filter { it.movie.id != m.id }
         val keep = durationMs > 0 && positionMs > 120_000 && positionMs < durationMs * 0.95
         resumeList = (if (keep) listOf(Resume(m, positionMs, durationMs)) + rest else rest).take(20)
         prefs.vodResume = Vod.resumeToJson(resumeList)
     }
 
-    fun closeMovie() {
+    fun closeMovie(m: Movie? = null) {
+        val s = currentSeries
+        if (m != null && m.seriesId > 0 && s != null && s.id == m.seriesId) {
+            screen = Screen.SeriesDetail(s)
+            return
+        }
         backFromMovie = true
         world = World.VOD
         screen = Screen.Home
