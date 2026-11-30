@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, user-scalable=no">
+<title>DarTV</title>
+<!-- API Samsung (lecteur vidéo) : n'existe que sur la télé. -->
+<script src="$WEBAPIS/webapis/webapis.js"></script>
+</head>
+<body>
+<object id="av" type="application/avplayer"></object>
+<video id="video"></video>
+<div id="demoVideo"></div>
+
+<!-- Les écrans (ui.html) sont ajoutés ici par js/boot.js. -->
+<div id="app"><div id="loading" style="position:absolute;top:0;left:0;right:0;bottom:0;background:#11151F;color:#CFD5DE;display:flex;align-items:center;justify-content:center;font:26px Arial,sans-serif">DarTV…</div></div>
+
+<!-- Chargement de l'appli : version en ligne (mises à jour sans réinstaller) ou copie locale. -->
+<script src="js/boot.js"></script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+<!-- Écrans de DarTV, chargés par js/boot.js (en ligne ou depuis la télé). -->
+<div id="ui" class="hidden">
+  <div id="top">
+    <div class="logo">Dar<b>TV</b></div>
+    <div id="switch" class="switch"><span id="sw-live" class="on">DIRECT</span><span id="sw-vod">À LA DEMANDE</span></div>
+    <div id="tabs" class="tabs"></div>
+    <div id="clock"></div>
+  </div>
+  <div id="hero"></div>
+  <div id="rows"></div>
+</div>
+
+<div id="player-ui" class="hidden">
+  <div id="spinner" class="hidden"></div>
+  <div id="zap" class="hidden"></div>
+  <div id="hint" class="hidden">OK : regarder · ◀ ▶ : changer de groupe · Retour : accueil</div>
+  <div id="banner" class="hidden"></div>
+  <div id="mbar" class="hidden"></div>
+</div>
+
+<div id="login" class="hidden">
+  <div class="logo">Dar<b>TV</b></div>
+  <p>Connectez votre abonnement IPTV (Xtream Codes).<br>Vos identifiants restent sur cette télé.</p>
+  <label for="in-server">Adresse du serveur</label>
+  <input id="in-server" type="text" autocomplete="off" placeholder="http://exemple.com:8080">
+  <label for="in-user">Identifiant</label>
+  <input id="in-user" type="text" autocomplete="off">
+  <label for="in-pass">Mot de passe</label>
+  <input id="in-pass" type="password" autocomplete="off">
+  <div id="btn-show" class="toggle">👁 Afficher le mot de passe : <b>non</b></div>
+  <div id="btn-login" class="btn">Se connecter</div>
+  <div id="login-err" class="err"></div>
+</div>
+
+<div id="loading"><div class="logo">Dar<b>TV</b></div><div id="loading-msg">Démarrage…</div></div>
+<div id="dialog" class="hidden"></div>
+<div id="toast" class="hidden"></div>

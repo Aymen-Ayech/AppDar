@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://dartv.tn/samsung" version="1.1.0" viewmodes="maximized">
+    <tizen:application id="DarTVsam01.DarTV" package="DarTVsam01" required_version="3.0"/>
+    <tizen:profile name="tv-samsung"/>
+    <name>DarTV</name>
+    <description>DarTV : chaînes en direct et films (Xtream Codes)</description>
+    <icon src="icon.png"/>
+    <content src="index.html"/>
+    <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
+    <!-- Le serveur IPTV et les affiches peuvent être n'importe où sur Internet. -->
+    <access origin="*" subdomains="true"/>
+    <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+    <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+    <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+    <tizen:allow-navigation>*</tizen:allow-navigation>
+    <tizen:content-security-policy>default-src * 'unsafe-inline' 'unsafe-eval' data: blob:; img-src * data:; media-src * blob:</tizen:content-security-policy>
+</widget>

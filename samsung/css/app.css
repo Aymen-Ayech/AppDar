@@ -1,0 +1,141 @@
+/* DarTV Samsung — écran 1920×1080. Couleurs reprises de l'appli Android. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; }
+body { position: fixed; left: 0; top: 0; background: #11151F; color: #EDEFF3; font-family: "SamsungOne", "Samsung Sans", "Segoe UI", Arial, sans-serif; }
+body.playing { background: transparent; }
+body.playing #ui { display: none; }
+.hidden { display: none !important; }
+
+/* Le lecteur Samsung recouvre tout ce qui n'est pas positionné : on le met derrière l'interface. */
+#av { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 0; }
+#ui { position: relative; z-index: 2; }
+#player-ui { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 2; }
+#login, #loading, #dialog, #toast { z-index: 3; }
+#video { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #000; display: none; }
+#demoVideo { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: linear-gradient(135deg, #2a4d2a, #1a3320 55%, #0f1f14); display: none; }
+body.playing.demo #demoVideo { display: block; }
+
+/* ---------- Barre du haut ---------- */
+#top { display: flex; align-items: center; height: 104px; padding: 30px 56px 0; }
+.logo { font-size: 38px; font-weight: 800; letter-spacing: 1px; margin-right: 28px; }
+.logo b { color: #FFC94D; }
+.switch { display: flex; background: #1D2331; border-radius: 30px; padding: 5px; margin-right: 28px; border: 3px solid transparent; }
+.switch span { padding: 9px 24px; border-radius: 26px; font-size: 20px; font-weight: 700; color: #9AA3B2; }
+.switch .on { background: #FFC94D; color: #11151F; }
+.switch.f { border-color: #FFC94D; }
+.tabs { display: flex; }
+.tab { padding: 9px 19px; border-radius: 22px; font-size: 22px; color: #B4BAC6; margin-right: 6px; border: 3px solid transparent; }
+.tab.sel { background: #283044; color: #EDEFF3; }
+.tab.f { background: #EDEFF3; color: #11151F; font-weight: 700; }
+#clock { margin-left: auto; font-size: 28px; color: #CFD5DE; }
+
+/* ---------- Bandeau (Accueil) ---------- */
+#hero { margin: 22px 56px 0; height: 250px; border-radius: 18px; background: linear-gradient(90deg, #1D2331 40%, #283044); padding: 30px 44px; position: relative; overflow: hidden; }
+#hero .k { font-size: 20px; color: #FFC94D; font-weight: 700; }
+#hero h1 { font-size: 46px; margin: 8px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 1200px; }
+#hero .s { font-size: 23px; color: #CFD5DE; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 1200px; }
+#hero .d { font-size: 20px; color: #9AA3B2; margin-top: 12px; max-width: 1180px; max-height: 56px; overflow: hidden; }
+#hero .w { position: absolute; right: 44px; top: 30px; width: 340px; height: 190px; border-radius: 14px; background: #11151F; display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: 900; color: #3A4560; text-align: center; padding: 10px; overflow: hidden; }
+#hero .w img { max-width: 260px; max-height: 150px; }
+#hero.poster .w { width: 150px; height: 220px; top: 15px; background: #11151F; padding: 0; }
+#hero.poster .w img { max-width: 150px; max-height: 220px; }
+
+/* ---------- Rangées ---------- */
+#rows { padding: 0 56px; }
+.row { margin-top: 24px; height: 200px; }
+.row h2 { font-size: 26px; font-weight: 600; margin-bottom: 12px; color: #E5E7EB; white-space: nowrap; }
+.row h2 small { font-size: 18px; color: #8A93A3; font-weight: 400; margin-left: 12px; }
+.cards { display: flex; height: 156px; }
+.card { width: 270px; height: 152px; border-radius: 14px; background: #1D2331; flex: none; position: relative; overflow: hidden; border: 3px solid transparent; margin-right: 22px; }
+.card.f { border-color: #FFC94D; background: #283044; }
+.card .n { position: absolute; left: 16px; top: 14px; right: 16px; font-size: 25px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .lg { position: absolute; right: 12px; top: 12px; max-width: 70px; max-height: 42px; }
+.card.has-logo .n { right: 90px; }
+.card .p { position: absolute; left: 16px; bottom: 32px; right: 16px; font-size: 17px; color: #B4BAC6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar { position: absolute; left: 16px; right: 16px; bottom: 16px; height: 5px; background: #283044; border-radius: 3px; }
+.card.f .bar { background: #3A4560; }
+.bar i { display: block; height: 5px; background: #FFC94D; border-radius: 3px; }
+.card.m { width: 340px; }
+.card.m .t { position: absolute; left: 16px; top: 14px; font-size: 17px; color: #FFC94D; font-weight: 700; }
+.card.m .n { top: 44px; font-size: 22px; }
+.card.more { width: 200px; display: flex; align-items: center; justify-content: center; font-size: 22px; color: #9AA3B2; }
+.live { background: #E63946; color: #fff; font-size: 14px; font-weight: 800; padding: 2px 8px; border-radius: 6px; }
+.empty { font-size: 24px; color: #9AA3B2; padding: 40px 0; }
+
+/* Films : affiches */
+.rows-vod .row { height: 360px; }
+.rows-vod .cards { height: 320px; }
+.card.mv { width: 200px; height: 300px; background: #1D2331; }
+.card.mv img { width: 100%; height: 100%; object-fit: cover; }
+.card.mv .ttl { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 12px 12px; font-size: 18px; font-weight: 700; background: linear-gradient(transparent, rgba(0,0,0,.9)); }
+.card.mv .bar { bottom: 6px; left: 8px; right: 8px; }
+.card.mv.noimg .ttl { top: 0; background: none; padding: 16px; font-size: 21px; }
+
+/* ---------- Listes (Guide, Réglages) ---------- */
+.list { margin: 30px 56px 0; }
+.line { display: flex; align-items: center; height: 76px; padding: 0 22px; border-radius: 12px; border: 3px solid transparent; font-size: 22px; }
+.line.f { background: #283044; border-color: #FFC94D; }
+.line.head { height: 54px; font-size: 20px; color: #FFC94D; font-weight: 700; }
+.line .c1 { width: 330px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 16px; }
+.line .c2 { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 16px; color: #EDEFF3; }
+.line .c3 { width: 560px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #9AA3B2; }
+.line .tm { color: #FFC94D; margin-right: 10px; }
+.line .val { margin-left: auto; color: #FFC94D; font-weight: 700; }
+.note { margin: 24px 78px; font-size: 20px; color: #8A93A3; line-height: 1.5; }
+
+/* ---------- Connexion ---------- */
+#login { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: #11151F; display: flex; flex-direction: column; align-items: center; padding-top: 110px; }
+#login .logo { font-size: 72px; margin: 0 0 16px; }
+#login p { font-size: 22px; color: #9AA3B2; margin-bottom: 34px; text-align: center; }
+#login label { display: block; width: 760px; font-size: 20px; color: #B4BAC6; margin: 14px 0 6px; }
+#login input { width: 760px; height: 70px; font-size: 28px; padding: 0 22px; border-radius: 12px; border: 3px solid #283044; background: #1D2331; color: #EDEFF3; outline: none; }
+#login input.f { border-color: #FFC94D; }
+#login .toggle { width: 760px; height: 56px; margin-top: 14px; border-radius: 12px; border: 3px solid transparent; font-size: 22px; color: #B4BAC6; display: flex; align-items: center; padding: 0 20px; }
+#login .toggle b { color: #FFC94D; margin-left: 8px; }
+#login .toggle.f { border-color: #FFC94D; background: #1D2331; }
+#login .btn { width: 760px; height: 76px; margin-top: 22px; border-radius: 14px; background: #283044; font-size: 28px; font-weight: 700; display: flex; align-items: center; justify-content: center; border: 3px solid transparent; }
+#login .btn.f { background: #FFC94D; color: #11151F; }
+#login .err { color: #FF8A8A; font-size: 22px; margin-top: 22px; min-height: 30px; }
+
+/* ---------- Lecture ---------- */
+#banner { position: absolute; left: 60px; right: 60px; bottom: 50px; background: rgba(17,21,31,.92); border-radius: 18px; padding: 26px 34px; }
+#banner .s { font-size: 20px; color: #CFD5DE; }
+#banner h3 { font-size: 34px; margin: 6px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#banner .bar2 { height: 6px; background: #283044; border-radius: 3px; margin: 16px 0; }
+#banner .bar2 i { display: block; height: 6px; background: #FFC94D; border-radius: 3px; }
+#banner .next { font-size: 20px; color: #B4BAC6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#banner .next b { color: #EDEFF3; }
+#banner .msg { font-size: 22px; color: #FFC94D; margin-top: 8px; }
+body.zap #banner { left: 660px; }
+
+#zap { position: absolute; left: 0; top: 0; bottom: 0; width: 640px; background: rgba(17,21,31,.96); padding: 36px 30px; }
+#zap .g { font-size: 21px; color: #9AA3B2; margin-bottom: 8px; white-space: nowrap; overflow: hidden; }
+#zap .g b { color: #FFC94D; }
+.ch { display: flex; align-items: center; height: 82px; padding: 0 14px; border-radius: 12px; border: 3px solid transparent; }
+.ch .num { width: 52px; color: #8A93A3; font-size: 20px; }
+.ch .nm { font-size: 23px; font-weight: 700; width: 230px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 10px; }
+.ch .pr { flex: 1; font-size: 18px; color: #B4BAC6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch.f { background: #283044; border-color: #FFC94D; }
+.ch.play .nm { color: #FF8A8A; }
+#hint { position: absolute; right: 60px; top: 44px; font-size: 18px; color: #CFD5DE; background: rgba(0,0,0,.55); padding: 8px 16px; border-radius: 8px; }
+
+#spinner { position: absolute; left: 50%; top: 50%; width: 80px; height: 80px; margin: -40px 0 0 -40px; border: 7px solid rgba(255,255,255,.2); border-top-color: #FFC94D; border-radius: 50%; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Barre du film */
+#mbar { position: absolute; left: 60px; right: 60px; bottom: 50px; background: rgba(17,21,31,.92); border-radius: 18px; padding: 24px 34px; }
+#mbar h3 { font-size: 30px; margin-bottom: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mbar .track { height: 8px; background: #283044; border-radius: 4px; }
+#mbar .track i { display: block; height: 8px; background: #FFC94D; border-radius: 4px; }
+#mbar .tm { display: flex; justify-content: space-between; font-size: 20px; color: #CFD5DE; margin-top: 10px; }
+
+/* Boîte de choix (reprise d'un film) */
+#dialog { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.7); display: flex; align-items: center; justify-content: center; }
+#dialog .box { width: 760px; background: #1D2331; border-radius: 18px; padding: 34px; }
+#dialog h3 { font-size: 30px; margin-bottom: 22px; }
+#dialog .opt { height: 70px; border-radius: 12px; border: 3px solid transparent; font-size: 24px; display: flex; align-items: center; padding: 0 22px; margin-top: 10px; background: #283044; }
+#dialog .opt.f { border-color: #FFC94D; background: #3A4560; }
+
+#toast { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); background: rgba(17,21,31,.95); border: 2px solid #3A4560; padding: 16px 30px; border-radius: 14px; font-size: 22px; }
+#loading { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #11151F; font-size: 26px; color: #CFD5DE; }
+#loading .logo { font-size: 72px; margin-bottom: 30px; }
