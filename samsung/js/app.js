@@ -11,7 +11,7 @@
 (function (root) {
   'use strict';
   var L = root.DarLogic;
-  var VERSION = '1.2.1';
+  var VERSION = '1.2.2';
 
   // ---------- Stockage (sur la télé seulement) ----------
   function load(key, def) {
@@ -271,7 +271,8 @@
 
   function connect(api, silent, accToSave) {
     if (silent) $('loading').classList.remove('hidden');
-    api.login().then(function () {
+    api.login().then(function (info) {
+      S.accountInfo = info || null;
       if (accToSave) {
         var acc = rememberAccount(accToSave);
         if (acc.id !== S.accountId) { resetCatalog(); useAccount(acc); }
@@ -353,6 +354,9 @@
       buildSections();
       $('loading').classList.add('hidden');
       showHome();
+      // Fin d'abonnement proche : on prévient (une fois par lancement).
+      var n = daysLeft();
+      if (n !== null && n <= 7) setTimeout(function () { toast(n < 0 ? 'Abonnement IPTV terminé' : 'Abonnement IPTV : fin dans ' + n + ' jour' + (n > 1 ? 's' : '') + ' (' + subscriptionText().split(' (')[0] + ')', 8000); }, 2500);
       setTimeout(scanMatches, 1500);
     }).catch(function (e) {
       $('loading').classList.add('hidden');
@@ -830,6 +834,8 @@
       { label: 'Recharger la liste des chaînes', val: '', act: function () { S.channelsByCat = {}; S.epg = {}; S.epgAt = {}; S.matchesAt = 0; S.versions = {}; loadLive(); } },
       { label: 'Vider « Regardées récemment »', val: S.recent.length + ' chaîne(s)', act: function () { S.recent = []; saveAcc('recent', []); } },
       { label: 'Fournisseur IPTV', val: S.accountLabel + ' (' + accounts().length + ' en tout)', act: openAccounts },
+      { label: 'Fin de l’abonnement', val: subscriptionText(), act: function () {} },
+      { label: 'Connexions simultanées autorisées', val: S.accountInfo && S.accountInfo.maxConnections ? String(S.accountInfo.maxConnections) : 'inconnu', act: function () {} },
       { label: 'Supprimer ce fournisseur de la télé', val: '', act: askDeleteAccount },
       { label: 'Mémoire de la télé (libre / totale)', val: memoryText(), act: function () {} },
       { label: 'Mémoire utilisée par DarTV', val: appMemoryText(), act: function () {} },
@@ -881,6 +887,22 @@
     resetCatalog();
     if (list.length) { save('activeAccount', list[0].id); S.accountId = null; switchAccount(list[0].id); }
     else { drop('activeAccount'); S.accountId = null; S.loginMode = null; showLogin(''); }
+  }
+
+  function daysLeft() {
+    var exp = S.accountInfo && S.accountInfo.expiresAt;
+    return exp ? Math.floor((exp - Date.now()) / 86400000) : null;
+  }
+
+  /** « 15/03/2027 (dans 104 jours) », d'après ce que le fournisseur envoie à la connexion. */
+  function subscriptionText() {
+    var info = S.accountInfo;
+    if (!info) return 'inconnue';
+    if (!info.expiresAt) return 'illimité (pas de date de fin)';
+    var d = new Date(info.expiresAt), n = daysLeft();
+    var txt = L.pad2(d.getDate()) + '/' + L.pad2(d.getMonth() + 1) + '/' + d.getFullYear();
+    txt += n < 0 ? ' (terminé)' : (n === 0 ? ' (aujourd’hui)' : ' (dans ' + n + ' jour' + (n > 1 ? 's' : '') + ')');
+    return txt + (info.trial ? ' · essai' : '');
   }
 
   function mb(bytes) { return Math.round(bytes / 1048576) + ' Mo'; }

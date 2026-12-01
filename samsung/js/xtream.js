@@ -56,8 +56,10 @@
       self.offset = L.serverOffset(json.server_info);
       return {
         status: status,
-        expiresAt: info.exp_date ? parseInt(info.exp_date, 10) * 1000 : null,
-        maxConnections: parseInt(info.max_connections, 10) || null
+        expiresAt: parseInt(info.exp_date, 10) > 0 ? parseInt(info.exp_date, 10) * 1000 : null,
+        maxConnections: parseInt(info.max_connections, 10) || null,
+        activeConnections: parseInt(info.active_cons, 10) || 0,
+        trial: String(info.is_trial) === '1'
       };
     });
   };
