@@ -11,7 +11,7 @@
 (function (root) {
   'use strict';
   var L = root.DarLogic;
-  var VERSION = '1.3.0';
+  var VERSION = '1.3.1';
 
   // ---------- Stockage (sur la télé seulement) ----------
   function load(key, def) {
@@ -1744,5 +1744,28 @@
     return 'en cours';
   }
 
-  root.DarApp = { start: start, version: VERSION, catalogue: catalogue };
+  /**
+   * Mesure (lecture seule) : temps et taille de la liste complète des films ou des séries,
+   * en une seule demande. Résultat dans window.__probe. Aucun identifiant renvoyé.
+   */
+  function probe(kind) {
+    if (!S.api) return 'pas connecté';
+    root.__probe = null;
+    var t0 = Date.now(), action = kind === 'series' ? 'get_series' : 'get_vod_streams';
+    var x = new XMLHttpRequest();
+    x.open('GET', S.api.apiUrl(action), true);
+    x.timeout = 300000;
+    x.onload = function () {
+      var t1 = Date.now(), n = -1, len = x.responseText.length;
+      try { n = JSON.parse(x.responseText).length; } catch (e) {}
+      root.__probe = { type: kind, statut: x.status, secondes: (t1 - t0) / 1000, analyseS: (Date.now() - t1) / 1000, mo: +(len / 1048576).toFixed(1), elements: n,
+        memLibreMo: Math.round(root.tizen ? root.tizen.systeminfo.getAvailableMemory() / 1048576 : 0) };
+    };
+    x.onerror = function () { root.__probe = { erreur: 'réseau', secondes: (Date.now() - t0) / 1000 }; };
+    x.ontimeout = function () { root.__probe = { erreur: 'trop long' }; };
+    x.send();
+    return 'en cours';
+  }
+
+  root.DarApp = { start: start, version: VERSION, catalogue: catalogue, probe: probe };
 })(this);
