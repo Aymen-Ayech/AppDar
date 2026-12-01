@@ -4,11 +4,15 @@
     <div class="logo">Dar<b>TV</b></div>
     <div id="switch" class="switch"><span id="sw-live" class="on">DIRECT</span><span id="sw-vod">À LA DEMANDE</span></div>
     <div id="tabs" class="tabs"></div>
+    <div id="user" class="user"></div>
     <div id="clock"></div>
   </div>
   <div id="hero"></div>
   <div id="rows"></div>
 </div>
+
+<!-- Fiche d'une série : affiche et résumé à gauche, saisons et épisodes à droite. -->
+<div id="seriesView" class="hidden"></div>
 
 <div id="player-ui" class="hidden">
   <div id="spinner" class="hidden"></div>
@@ -20,7 +24,7 @@
 
 <div id="login" class="hidden">
   <div class="logo">Dar<b>TV</b></div>
-  <p>Connectez votre abonnement IPTV (Xtream Codes).<br>Vos identifiants restent sur cette télé.</p>
+  <p><span id="login-title">Connectez votre abonnement IPTV (Xtream Codes).</span><br>Vos identifiants restent sur cette télé.</p>
   <label for="in-server">Adresse du serveur</label>
   <input id="in-server" type="text" autocomplete="off" placeholder="http://exemple.com:8080">
   <label for="in-user">Identifiant</label>

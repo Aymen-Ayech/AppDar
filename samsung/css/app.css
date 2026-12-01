@@ -17,17 +17,20 @@ body.playing.demo #demoVideo { display: block; }
 
 /* ---------- Barre du haut ---------- */
 #top { display: flex; align-items: center; height: 104px; padding: 30px 56px 0; }
-.logo { font-size: 38px; font-weight: 800; letter-spacing: 1px; margin-right: 28px; }
+.logo { font-size: 38px; font-weight: 800; letter-spacing: 1px; margin-right: 20px; }
 .logo b { color: #FFC94D; }
-.switch { display: flex; background: #1D2331; border-radius: 30px; padding: 5px; margin-right: 28px; border: 3px solid transparent; }
+.switch { display: flex; background: #1D2331; border-radius: 30px; padding: 5px; margin-right: 18px; border: 3px solid transparent; }
 .switch span { padding: 9px 24px; border-radius: 26px; font-size: 20px; font-weight: 700; color: #9AA3B2; }
 .switch .on { background: #FFC94D; color: #11151F; }
 .switch.f { border-color: #FFC94D; }
 .tabs { display: flex; }
-.tab { padding: 9px 19px; border-radius: 22px; font-size: 22px; color: #B4BAC6; margin-right: 6px; border: 3px solid transparent; }
+.tab { padding: 9px 14px; border-radius: 22px; font-size: 22px; color: #B4BAC6; margin-right: 3px; border: 3px solid transparent; }
 .tab.sel { background: #283044; color: #EDEFF3; }
 .tab.f { background: #EDEFF3; color: #11151F; font-weight: 700; }
-#clock { margin-left: auto; font-size: 28px; color: #CFD5DE; }
+/* Bouton Utilisateur : fournisseur en cours. */
+.user { margin-left: auto; max-width: 230px; padding: 8px 16px; border-radius: 22px; font-size: 19px; color: #B4BAC6; background: #1D2331; border: 3px solid transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.user.f { border-color: #FFC94D; color: #EDEFF3; }
+#clock { margin-left: 18px; font-size: 28px; color: #CFD5DE; }
 
 /* ---------- Bandeau (Accueil) ---------- */
 #hero { margin: 22px 56px 0; height: 250px; border-radius: 18px; background: linear-gradient(90deg, #1D2331 40%, #283044); padding: 30px 44px; position: relative; overflow: hidden; }
@@ -139,3 +142,25 @@ body.zap #banner { left: 660px; }
 #toast { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); background: rgba(17,21,31,.95); border: 2px solid #3A4560; padding: 16px 30px; border-radius: 14px; font-size: 22px; }
 #loading { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #11151F; font-size: 26px; color: #CFD5DE; }
 #loading .logo { font-size: 72px; margin-bottom: 30px; }
+
+/* ---------- Fiche série ---------- */
+#seriesView { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: #11151F; z-index: 2; padding: 50px 56px; }
+#seriesView .side { position: absolute; left: 56px; top: 50px; width: 430px; }
+#seriesView .poster { width: 300px; height: 440px; border-radius: 14px; background: #1D2331; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 800; color: #3A4560; text-align: center; padding: 10px; }
+#seriesView .poster img { width: 100%; height: 100%; object-fit: cover; }
+#seriesView h1 { font-size: 36px; margin: 22px 0 8px; }
+#seriesView .meta { font-size: 20px; color: #FFC94D; margin-bottom: 12px; }
+#seriesView .plot { font-size: 19px; color: #B4BAC6; line-height: 1.45; max-height: 300px; overflow: hidden; }
+#seriesView .main { position: absolute; left: 540px; right: 56px; top: 50px; bottom: 40px; }
+#seriesView .seasons { display: flex; flex-wrap: nowrap; overflow: hidden; height: 64px; }
+.season { padding: 10px 22px; margin-right: 10px; border-radius: 22px; font-size: 22px; color: #B4BAC6; background: #1D2331; border: 3px solid transparent; white-space: nowrap; }
+.season.sel { background: #283044; color: #EDEFF3; }
+.season.f { border-color: #FFC94D; background: #EDEFF3; color: #11151F; font-weight: 700; }
+.ep { position: relative; display: flex; align-items: center; height: 92px; margin-top: 8px; padding: 0 22px; border-radius: 12px; border: 3px solid transparent; background: #161B27; }
+.ep.f { border-color: #FFC94D; background: #283044; }
+.ep .no { width: 70px; font-size: 22px; color: #FFC94D; font-weight: 700; }
+.ep .tt { flex: 1; font-size: 23px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 16px; }
+.ep .du { font-size: 19px; color: #8A93A3; }
+.ep .bar { left: 92px; right: 22px; bottom: 10px; height: 4px; }
+.ep .bar i { height: 4px; }
+.card.mv .epl { position: absolute; left: 8px; top: 8px; background: #FFC94D; color: #11151F; font-size: 15px; font-weight: 800; padding: 2px 8px; border-radius: 6px; }

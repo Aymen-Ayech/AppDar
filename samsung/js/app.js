@@ -11,13 +11,57 @@
 (function (root) {
   'use strict';
   var L = root.DarLogic;
-  var VERSION = '1.1.0';
+  var VERSION = '1.2.0';
 
   // ---------- Stockage (sur la télé seulement) ----------
   function load(key, def) {
     try { var v = localStorage.getItem('dartv.' + key); return v === null ? def : JSON.parse(v); } catch (e) { return def; }
   }
   function save(key, v) { try { localStorage.setItem('dartv.' + key, JSON.stringify(v)); } catch (e) {} }
+  function drop(key) { try { localStorage.removeItem('dartv.' + key); } catch (e) {} }
+
+  // ---------- Fournisseurs (plusieurs comptes Xtream) ----------
+  // Chaque fournisseur garde ses favoris, chaînes récentes, reprises et format (les numéros
+  // de chaînes et de films ne se ressemblent pas d'un fournisseur à l'autre).
+  var PER_ACCOUNT = ['favorites', 'recent', 'resume', 'seriesResume', 'format'];
+
+  function hostOf(server) {
+    var m = /^(?:https?:\/\/)?([^\/:?#]+)/i.exec(String(server || '').trim());
+    return m ? m[1] : String(server || '');
+  }
+
+  /** Liste des fournisseurs ; reprend l'ancien compte unique (et ses données) la première fois. */
+  function accounts() {
+    var list = load('accounts', null);
+    if (list) return list;
+    list = [];
+    var old = load('account', null);
+    if (old && old.server) {
+      list.push({ id: 'a1', label: hostOf(old.server), server: old.server, username: old.username, password: old.password });
+      PER_ACCOUNT.forEach(function (k) { var v = load(k, null); if (v !== null) { save('a1.' + k, v); drop(k); } });
+      save('activeAccount', 'a1');
+    }
+    drop('account');
+    save('accounts', list);
+    return list;
+  }
+
+  function activeAccount() {
+    var list = accounts(), id = load('activeAccount', null);
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return list[0] || null;
+  }
+
+  function accKey(k) { return (S.accountId || 'demo') + '.' + k; }
+  function loadAcc(k, def) { return load(accKey(k), def); }
+  function saveAcc(k, v) { save(accKey(k), v); }
+
+  /** Nom affiché : l'adresse du serveur, plus l'identifiant si deux comptes ont le même serveur. */
+  function labelFor(acc, list) {
+    var host = hostOf(acc.server), same = 0;
+    list.forEach(function (a) { if (a !== acc && hostOf(a.server) === host) same++; });
+    return same ? host + ' · ' + acc.username : host;
+  }
 
   // ---------- Éléments ----------
   function $(id) { return document.getElementById(id); }
@@ -51,11 +95,12 @@
     versions: {},              // clé de chaîne → ids (pour emprunter le programme d'une autre version)
     epg: {}, epgAt: {}, epgPending: {}, epgQueue: [], epgActive: 0,
     matches: [], matchesScanning: false, matchesAt: 0,
-    favorites: load('favorites', []), recent: load('recent', []),
-    format: load('format', 'ts'),
+    accountId: null, accountLabel: '',
+    favorites: [], recent: [], format: 'ts', resume: [], seriesResume: [],
     vodCats: null, vodRows: {}, vodLoading: {}, moviesByCat: {}, movieInfo: {},
-    resume: load('resume', []),
-    screen: 'loading',         // loading | login | home | live | movie
+    seriesCats: null, seriesRows: {}, seriesLoading: {}, seriesByCat: {},
+    loginMode: null,           // null | { mode: 'add' } | { mode: 'edit', id }
+    screen: 'loading',         // loading | login | home | live | movie | series
     exitArmed: 0
   };
 
@@ -111,10 +156,44 @@
     document.addEventListener('visibilitychange', onVisibility);
     setInterval(tickClock, 15000);
     tickClock();
-    if (S.demo) { connect(root.DemoXtream.create()); return; }
-    var acc = load('account', null);
-    if (acc && acc.server) connect(new root.Xtream(acc), true);
+    if (S.demo) { useAccount({ id: 'demo', label: 'Démo' }); connect(root.DemoXtream.create()); return; }
+    var acc = activeAccount();
+    if (acc) { useAccount(acc); connect(new root.Xtream(acc), true); }
     else showLogin('');
+  }
+
+  /** Données propres au fournisseur choisi. */
+  function useAccount(acc) {
+    S.accountId = acc.id;
+    S.accountLabel = acc.label || hostOf(acc.server);
+    S.favorites = loadAcc('favorites', []);
+    S.recent = loadAcc('recent', []);
+    S.resume = loadAcc('resume', []);
+    S.seriesResume = loadAcc('seriesResume', []);
+    S.format = loadAcc('format', 'ts');
+  }
+
+  /** Oublie tout ce qui vient du fournisseur précédent (chaînes, programme, catalogue). */
+  function resetCatalog() {
+    S.categories = []; S.catById = {}; S.channelsByCat = {}; S.catLoading = {};
+    S.sectionRows = {}; S.sectionsReady = false; S.versions = {};
+    S.epg = {}; S.epgAt = {}; S.epgPending = {}; S.epgQueue = [];
+    S.matches = []; S.matchesAt = 0;
+    S.vodCats = null; S.vodRows = {}; S.vodLoading = {}; S.moviesByCat = {}; S.movieInfo = {};
+    S.seriesCats = null; S.seriesRows = {}; S.seriesLoading = {}; S.seriesByCat = {};
+    S.pos = {}; S.world = 'live'; S.tab = { live: 0, vod: 1 }; S.zone = 'rows';
+  }
+
+  function switchAccount(id) {
+    var list = accounts(), acc = null;
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) acc = list[i];
+    if (!acc || acc.id === S.accountId) return;
+    player.stop();
+    save('activeAccount', acc.id);
+    resetCatalog();
+    useAccount(acc);
+    $('ui').classList.add('hidden');
+    connect(new root.Xtream(acc), true);
   }
 
   function registerKeys() {
@@ -138,9 +217,13 @@
     $('loading').classList.add('hidden');
     $('ui').classList.add('hidden');
     $('login').classList.remove('hidden');
-    var acc = prefill || load('account', null) || {};
-    if (acc.server) $('in-server').value = acc.server;
-    if (acc.username) $('in-user').value = acc.username;
+    var acc = prefill || {};
+    $('in-server').value = acc.server || '';
+    $('in-user').value = acc.username || '';
+    $('in-pass').value = '';
+    $('login-title').textContent = S.loginMode && S.loginMode.mode === 'add'
+      ? 'Ajouter un fournisseur IPTV (Xtream Codes). Retour pour annuler.'
+      : 'Connectez votre abonnement IPTV (Xtream Codes).';
     $('login-err').textContent = err || '';
     loginFocus = acc.server ? (acc.username ? 2 : 1) : 0;
     renderLoginFocus();
@@ -177,24 +260,76 @@
       $('login-err').textContent = 'Connexion…';
       connect(new root.Xtream(acc), false, acc);
       return true;
-    } else if (k === KEY.BACK) { exitApp(); return true; }
+    } else if (k === KEY.BACK) {
+      // Ajout d'un fournisseur annulé : retour au fournisseur en cours.
+      if (S.loginMode && S.loginMode.mode === 'add' && S.sectionsReady) { S.loginMode = null; $('login').classList.add('hidden'); showHome(); return true; }
+      exitApp(); return true;
+    }
     renderLoginFocus();
     return true;
   }
 
   function connect(api, silent, accToSave) {
-    S.api = api;
     if (silent) $('loading').classList.remove('hidden');
     api.login().then(function () {
-      if (accToSave) save('account', accToSave);
+      if (accToSave) {
+        var acc = rememberAccount(accToSave);
+        if (acc.id !== S.accountId) { resetCatalog(); useAccount(acc); }
+      }
+      S.api = api;
+      S.loginMode = null;
       $('in-pass').value = '';
       $('in-pass').type = 'password';
       $('login').classList.add('hidden');
       return loadLive();
     }).catch(function (e) {
+      // Serveur ou Internet momentanément absent : on réessaie, sans redemander le mot de passe.
+      if (!accToSave && S.accountId && S.accountId !== 'demo' && !/Identifiants|Accès refusé|Compte/.test(e.message)) return offline(api, e.message);
       $('loading').classList.add('hidden');
-      showLogin(e.message, accToSave);
+      // Connexion refusée au démarrage : on corrige ce compte-là.
+      if (!accToSave && S.accountId && S.accountId !== 'demo') S.loginMode = { mode: 'edit', id: S.accountId };
+      var prefill = accToSave || activeAccount() || {};
+      showLogin(e.message, { server: prefill.server, username: prefill.username });
     });
+  }
+
+  var offlineTimer;
+  function offline(api, msg) {
+    S.screen = 'offline';
+    $('loading').classList.remove('hidden');
+    var left = 15;
+    (function tick() {
+      $('loading-msg').innerHTML = esc(msg) + '<br><br>Nouvel essai dans ' + left + ' s · OK : réessayer maintenant<br>Retour : changer de fournisseur';
+      clearTimeout(offlineTimer);
+      if (left-- <= 0) { S.screen = 'loading'; connect(api, true); return; }
+      offlineTimer = setTimeout(tick, 1000);
+    })();
+    S.offlineApi = api;
+  }
+
+  function offlineKey(k) {
+    if (k === KEY.ENTER) { clearTimeout(offlineTimer); S.screen = 'loading'; $('loading-msg').textContent = 'Connexion…'; connect(S.offlineApi, true); }
+    else if (k === KEY.BACK || k === KEY.ESC || k === KEY.BACKSPACE) {
+      clearTimeout(offlineTimer);
+      $('loading').classList.add('hidden');
+      var list = accounts();
+      if (list.length > 1) { S.screen = 'home'; $('ui').classList.add('hidden'); openAccounts(); }
+      else { var a = activeAccount() || {}; S.loginMode = { mode: 'edit', id: S.accountId }; showLogin('', { server: a.server, username: a.username }); }
+    }
+  }
+
+  /** Enregistre un compte qui vient de se connecter (nouveau, ou corrigé) et le rend actif. */
+  function rememberAccount(a) {
+    var list = accounts(), acc = null, m = S.loginMode;
+    if (m && m.mode === 'edit') for (var i = 0; i < list.length; i++) if (list[i].id === m.id) acc = list[i];
+    // Même serveur et même identifiant : c'est le même compte (mot de passe changé).
+    if (!acc) for (var j = 0; j < list.length; j++) if (hostOf(list[j].server) === hostOf(a.server) && list[j].username === a.username) acc = list[j];
+    if (!acc) { acc = { id: 'a' + Date.now() }; list.push(acc); }
+    acc.server = a.server; acc.username = a.username; acc.password = a.password;
+    list.forEach(function (x) { x.label = labelFor(x, list); });
+    save('accounts', list);
+    save('activeAccount', acc.id);
+    return acc;
   }
 
   // ---------- Chaînes du direct ----------
@@ -394,12 +529,20 @@
 
   function vodRows() {
     var k = VOD_TABS[S.tab.vod].key;
-    if (k === 'resume') return S.resume.length ? [{ key: 'resume', title: 'Reprendre', type: 'mv', items: S.resume.map(function (r) { return r.movie; }) }] : [];
-    if (k === 'films' || k === 'vkids') return S.vodRows[k === 'films' ? 'films' : 'kids'] || [];
+    var sr = S.seriesResume.length ? [{ key: 'sresume', title: 'Séries en cours', type: 'sr', items: S.seriesResume.map(function (r) { return r.series; }) }] : [];
+    var mr = S.resume.length ? [{ key: 'resume', title: k === 'resume' ? 'Films commencés' : 'Reprendre', type: 'mv', items: S.resume.map(function (r) { return r.movie; }) }] : [];
+    if (k === 'resume') return sr.concat(mr);
+    if (k === 'films') return mr.concat(S.vodRows.films || []);
+    if (k === 'series') return sr.concat(S.seriesRows.series || []);
+    if (k === 'vkids') return (S.vodRows.kids || []).concat(S.seriesRows.kids_series || []);
     if (k === 'browse') {
-      return (S.vodCats ? L.browseOrder(S.vodCats) : []).map(function (c) {
+      var films = (S.vodCats ? L.browseOrder(S.vodCats) : []).map(function (c) {
         return { key: 'vcat:' + c.id, title: c.name, type: 'mv', items: S.moviesByCat[c.id] || null, vodCatId: c.id };
       });
+      var series = (S.seriesCats ? L.browseOrder(S.seriesCats) : []).map(function (c) {
+        return { key: 'scat:' + c.id, title: 'Séries · ' + c.name, type: 'sr', items: S.seriesByCat[c.id] || null, srCatId: c.id };
+      });
+      return films.concat(series);
     }
     return [];
   }
@@ -417,6 +560,7 @@
 
   function showHome() {
     S.screen = 'home';
+    $('seriesView').classList.add('hidden');
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     resetScroll();
     setTimeout(resetScroll, 300);
@@ -438,21 +582,17 @@
     $('sw-live').className = S.world === 'live' ? 'on' : '';
     $('sw-vod').className = S.world === 'vod' ? 'on' : '';
     $('switch').className = 'switch' + (S.zone === 'top' && S.topIndex === 0 ? ' f' : '');
+    // Bouton Utilisateur : fournisseur en cours (OK pour en changer ou en ajouter un).
+    $('user').className = 'user' + (S.zone === 'top' && S.topIndex === tabs.length + 1 ? ' f' : '');
+    $('user').textContent = '👤 ' + S.accountLabel;
   }
 
   var bodyMode = '';
   function renderBody() {
     var k = tabKey();
-    if (S.world === 'vod') ensureVod(k);
+    if (S.world === 'vod') { ensureVod(k); ensureSeries(k); }
     if (k === 'guide') { bodyMode = 'guide'; renderGuide(); return; }
     if (k === 'settings') { bodyMode = 'settings'; renderSettings(); return; }
-    if (k === 'series') {
-      bodyMode = 'msg';
-      $('hero').classList.add('hidden');
-      $('rows').className = '';
-      $('rows').innerHTML = '<div class="empty">Les séries arrivent dans la prochaine version de DarTV pour Samsung.</div>';
-      return;
-    }
     bodyMode = 'rows';
     renderRows(true);
     resetScroll();
@@ -482,8 +622,9 @@
     $('hero').classList.toggle('hidden', !showHeroHere());
     $('rows').className = S.world === 'vod' ? 'rows-vod' : '';
     if (!rows.length) {
-      var msg = S.world === 'vod'
-        ? (tabKey() === 'resume' ? 'Aucun film commencé pour l’instant.' : 'Chargement du catalogue…')
+      var tk = tabKey(), msg = S.world === 'vod'
+        ? (tk === 'resume' ? 'Rien de commencé pour l’instant.'
+          : (tk === 'series' && S.seriesCats && !S.seriesLoading.series ? 'Aucune série trouvée pour votre abonnement.' : 'Chargement du catalogue…'))
         : (tabKey() === 'more' ? 'Aucun autre groupe.' : 'Aucune chaîne dans cet onglet.');
       $('rows').innerHTML = '<div class="empty">' + msg + '</div>';
       lastSig = '';
@@ -528,7 +669,7 @@
   function renderRowsSoft() { if (S.screen === 'home' && bodyMode === 'rows') renderRows(true); else if (bodyMode === 'guide') renderGuide(); }
 
   function cardsPerRow(row) {
-    if (row.type === 'mv') return 9;
+    if (row.type === 'mv' || row.type === 'sr') return 9;
     if (row.type === 'match') return 6;
     return 7;
   }
@@ -542,8 +683,9 @@
         '</div><div class="n">' + esc(it.home + ' – ' + it.away) + '</div><div class="p">' + esc(it.competition || '') +
         '</div><div class="bar"><i style="width:' + (live ? progress(it) : 0) + '%"></i></div></div>';
     }
-    if (row.type === 'mv') {
-      var r = resumeOf(it.id), bar = r && r.dur ? '<div class="bar"><i style="width:' + Math.round(r.pos * 100 / r.dur) + '%"></i></div>' : '';
+    if (row.type === 'mv' || row.type === 'sr') {
+      var r = row.type === 'mv' ? resumeOf(it.id) : null, bar = r && r.dur ? '<div class="bar"><i style="width:' + Math.round(r.pos * 100 / r.dur) + '%"></i></div>' : '';
+      if (row.type === 'sr') { var sres = seriesResumeOf(it.id); if (sres) bar = '<div class="epl">S' + sres.s + ' E' + sres.e + '</div>'; }
       var title = esc(L.cleanTitle(it.name));
       if (it.icon) return '<div class="' + cls + ' mv"><img src="' + esc(it.icon) + '" onerror="this.parentNode.className+=\' noimg\';this.remove()"><div class="ttl">' + title + '</div>' + bar + '</div>';
       return '<div class="' + cls + ' mv noimg"><div class="ttl">' + title + '</div>' + bar + '</div>';
@@ -562,6 +704,8 @@
       });
     } else if (row.vodCatId) {
       loadMovies(row.vodCatId).then(function () { if (S.screen === 'home') renderRows(true); });
+    } else if (row.srCatId) {
+      loadSeriesCat(row.srCatId).then(function () { if (S.screen === 'home') renderRows(true); });
     }
   }
 
@@ -603,6 +747,11 @@
       h = '<div class="k">' + (live ? 'EN DIRECT' : 'AUJOURD’HUI ' + L.hhmm(it.start)) + ' · ' + esc(it.channels.map(function (c) { return displayName(c.name); }).slice(0, 3).join(' · ')) + '</div>' +
         '<h1>' + esc(it.home + ' vs ' + it.away) + '</h1><div class="s">' + esc((it.competition ? it.competition + ' · ' : '') + L.hhmm(it.start) + ' – ' + L.hhmm(it.end)) + '</div>' +
         '<div class="w">' + esc(displayName(it.channels[0].name)) + '</div>';
+    } else if (f.row.type === 'sr') {
+      var res = seriesResumeOf(it.id);
+      var ssub = [it.year, it.genre, it.rating ? '★ ' + it.rating : ''].filter(Boolean).join(' · ');
+      h = '<div class="k">' + (res ? 'REPRENDRE · SAISON ' + res.s + ' ÉPISODE ' + res.e : 'SÉRIE') + '</div><h1>' + esc(L.cleanTitle(it.name)) + '</h1><div class="s">' + esc(ssub) + '</div>' +
+        '<div class="d">' + esc(it.plot || '') + '</div>' + (it.icon ? '<div class="w"><img src="' + esc(it.icon) + '"></div>' : '');
     } else if (f.row.type === 'mv') {
       var info = S.movieInfo[it.id], year = L.movieYear(it.name);
       var sub = [year, info && info.genre, info && info.duration, it.rating ? '★ ' + it.rating : ''].filter(Boolean).join(' · ');
@@ -677,15 +826,61 @@
   var SET = { index: 0 };
   function settingsItems() {
     return [
-      { label: 'Format des chaînes', val: S.format === 'ts' ? 'TS (conseillé)' : 'HLS', act: function () { S.format = S.format === 'ts' ? 'm3u8' : 'ts'; save('format', S.format); } },
+      { label: 'Format des chaînes', val: S.format === 'ts' ? 'TS (conseillé)' : 'HLS', act: function () { S.format = S.format === 'ts' ? 'm3u8' : 'ts'; saveAcc('format', S.format); } },
       { label: 'Recharger la liste des chaînes', val: '', act: function () { S.channelsByCat = {}; S.epg = {}; S.epgAt = {}; S.matchesAt = 0; S.versions = {}; loadLive(); } },
-      { label: 'Vider « Regardées récemment »', val: S.recent.length + ' chaîne(s)', act: function () { S.recent = []; save('recent', []); } },
-      { label: 'Changer de compte', val: '', act: function () { var a = load('account', {}); save('account', null); player.stop(); showLogin('', { server: a.server, username: a.username }); } },
+      { label: 'Vider « Regardées récemment »', val: S.recent.length + ' chaîne(s)', act: function () { S.recent = []; saveAcc('recent', []); } },
+      { label: 'Fournisseur IPTV', val: S.accountLabel + ' (' + accounts().length + ' en tout)', act: openAccounts },
+      { label: 'Supprimer ce fournisseur de la télé', val: '', act: askDeleteAccount },
       { label: 'Mémoire de la télé (libre / totale)', val: memoryText(), act: function () {} },
       { label: 'Mémoire utilisée par DarTV', val: appMemoryText(), act: function () {} },
       { label: 'Chaînes en mémoire', val: loadedChannels() + ' (' + Object.keys(S.channelsByCat).length + ' groupes sur ' + S.categories.length + ')', act: function () {} },
       { label: 'Version de DarTV pour Samsung', val: VERSION, act: function () {} }
     ];
+  }
+
+  // ---------- Menu Utilisateur (fournisseurs) ----------
+  function openAccounts() {
+    var list = accounts();
+    D.opts = list.map(function (a) {
+      var on = a.id === S.accountId;
+      return { label: (on ? '✓ ' : '      ') + a.label + (on ? '  (en cours)' : ''), act: function () {
+        if (!on) switchAccount(a.id);
+        else if (!S.sectionsReady) connect(new root.Xtream(a), true); // pas encore connecté : on réessaie
+      } };
+    });
+    D.opts.push({ label: '＋ Ajouter un fournisseur', act: addAccount });
+    D.index = 0;
+    for (var i = 0; i < list.length; i++) if (list[i].id === S.accountId) D.index = i;
+    D.open = true;
+    D.onBack = S.sectionsReady ? null : function () { var acc = activeAccount(); if (acc) connect(new root.Xtream(acc), true); };
+    renderDialog('Fournisseur IPTV');
+  }
+
+  function addAccount() {
+    player.stop();
+    S.loginMode = { mode: 'add' };
+    showLogin('');
+  }
+
+  function askDeleteAccount() {
+    if (S.demo) return;
+    D.opts = [
+      { label: 'Non, garder ' + S.accountLabel, act: function () {} },
+      { label: 'Oui, supprimer ' + S.accountLabel + ' de cette télé', act: deleteAccount }
+    ];
+    D.index = 0; D.open = true;
+    renderDialog('Supprimer ce fournisseur ? Ses identifiants, favoris et reprises seront effacés de la télé.');
+  }
+
+  function deleteAccount() {
+    var id = S.accountId, list = accounts().filter(function (a) { return a.id !== id; });
+    PER_ACCOUNT.forEach(function (k) { drop(id + '.' + k); });
+    list.forEach(function (x) { x.label = labelFor(x, list); });
+    save('accounts', list);
+    player.stop();
+    resetCatalog();
+    if (list.length) { save('activeAccount', list[0].id); S.accountId = null; switchAccount(list[0].id); }
+    else { drop('activeAccount'); S.accountId = null; S.loginMode = null; showLogin(''); }
   }
 
   function mb(bytes) { return Math.round(bytes / 1048576) + ' Mo'; }
@@ -757,15 +952,17 @@
 
   function topKey(k) {
     var tabs = S.world === 'live' ? LIVE_TABS : VOD_TABS;
+    var userIndex = tabs.length + 1;
     if (k === KEY.LEFT && S.topIndex > 0) S.topIndex--;
-    else if (k === KEY.RIGHT && S.topIndex < tabs.length) S.topIndex++;
+    else if (k === KEY.RIGHT && S.topIndex < userIndex) S.topIndex++;
     else if (k === KEY.DOWN) { S.zone = 'rows'; renderTop(); renderBody(); return; }
     else if (k === KEY.ENTER) {
       if (S.topIndex === 0) { switchWorld(); return; }
+      if (S.topIndex === userIndex) { openAccounts(); return; }
       S.zone = 'rows'; renderTop(); renderBody(); return;
     } else return;
     // Le contenu suit l'onglet survolé.
-    if (S.topIndex > 0) {
+    if (S.topIndex > 0 && S.topIndex < userIndex) {
       if (S.world === 'live') S.tab.live = S.topIndex - 1; else S.tab.vod = S.topIndex - 1;
     }
     renderTop();
@@ -787,6 +984,7 @@
     if (!f || !f.item) return;
     if (f.row.type === 'match') return playLive(f.item.channels, 0, f.item.home + ' – ' + f.item.away);
     if (f.row.type === 'mv') return askMovie(f.item);
+    if (f.row.type === 'sr') return openSeries(f.item);
     playLive(f.row.items, f.row.items.indexOf(f.item), f.row.title, f.row.key);
   }
 
@@ -795,7 +993,7 @@
     var i = indexById(S.favorites, ch.id);
     if (i >= 0) { S.favorites.splice(i, 1); toast('Retirée des favoris'); }
     else { S.favorites.push(slim(ch)); toast('Ajoutée aux favoris'); }
-    save('favorites', S.favorites);
+    saveAcc('favorites', S.favorites);
     if (S.screen === 'home') renderRows(true);
   }
 
@@ -833,7 +1031,7 @@
     $('spinner').classList.remove('hidden');
     var url = S.api.streamUrl(ch.id, P.ext);
     player.play(url, {
-      onReady: function () { P.wasPlaying = true; P.attempt = 0; $('spinner').classList.add('hidden'); if (P.ext !== S.format) { S.format = P.ext; save('format', P.ext); } },
+      onReady: function () { P.wasPlaying = true; P.attempt = 0; $('spinner').classList.add('hidden'); if (P.ext !== S.format) { S.format = P.ext; saveAcc('format', P.ext); } },
       onBuffering: function (on) { $('spinner').classList.toggle('hidden', !on); },
       onError: onLiveError,
       onEnd: onLiveError
@@ -856,7 +1054,7 @@
     if (i >= 0) S.recent.splice(i, 1);
     S.recent.unshift(slim(ch));
     S.recent = S.recent.slice(0, 15);
-    save('recent', S.recent);
+    saveAcc('recent', S.recent);
   }
 
   var bannerMsg = '';
@@ -1030,6 +1228,175 @@
 
   function resumeOf(id) { for (var i = 0; i < S.resume.length; i++) if (S.resume[i].movie.id === id) return S.resume[i]; return null; }
 
+  // ---------- Séries ----------
+  /** Catégories de séries (une fois), puis les rangées d'un onglet : « series » ou « kids_series ». */
+  function ensureSeries(k) {
+    if (k !== 'series' && k !== 'vkids' && k !== 'browse') return;
+    if (!S.seriesCats) {
+      if (S.seriesLoading.cats) return;
+      S.seriesLoading.cats = true;
+      S.api.seriesCategories().then(function (cats) {
+        S.seriesCats = cats.filter(function (c) { return !L.isAdult(c.name); });
+        S.seriesLoading.cats = false;
+        if (S.screen === 'home' && S.world === 'vod') renderBody();
+      }, function () { S.seriesLoading.cats = false; S.seriesCats = []; if (S.screen === 'home') renderRows(true); });
+      return;
+    }
+    var group = k === 'series' ? 'series' : (k === 'vkids' ? 'kids_series' : null);
+    if (!group || S.seriesRows[group] || S.seriesLoading[group]) return;
+    S.seriesLoading[group] = true;
+    var rows = [];
+    L.pickVod(S.seriesCats, group).reduce(function (p, pick) {
+      return p.then(function () {
+        return loadSeriesCat(pick.category.id).then(function (list) {
+          if (list.length) {
+            rows.push({ key: pick.rule.key, title: pick.rule.title, type: 'sr', items: L.newestSeries(list, 30) });
+            S.seriesRows[group] = rows.slice();
+            if (S.screen === 'home' && S.world === 'vod') renderRows(true);
+          }
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      S.seriesRows[group] = rows.slice();
+      S.seriesLoading[group] = false;
+      if (S.screen === 'home' && S.world === 'vod') renderRows(true);
+    });
+  }
+
+  function loadSeriesCat(catId) {
+    if (S.seriesByCat[catId]) return Promise.resolve(S.seriesByCat[catId]);
+    return S.api.seriesList(catId).then(function (list) {
+      S.seriesByCat[catId] = L.newestSeries(list, 500);
+      return S.seriesByCat[catId];
+    }, function () { S.seriesByCat[catId] = []; return []; });
+  }
+
+  function seriesResumeOf(id) { for (var i = 0; i < S.seriesResume.length; i++) if (S.seriesResume[i].series.id === id) return S.seriesResume[i]; return null; }
+
+  // Fiche série : zone 'seasons' (◀ ▶) ou 'episodes' (▲ ▼).
+  var SV = { series: null, episodes: null, seasons: [], season: 0, index: 0, first: 0, zone: 'episodes', error: '' };
+
+  function openSeries(s) {
+    SV.series = s; SV.episodes = null; SV.error = ''; SV.zone = 'episodes';
+    S.screen = 'series';
+    $('seriesView').classList.remove('hidden');
+    renderSeries();
+    S.api.seriesEpisodes(s.id).then(function (eps) {
+      if (SV.series !== s) return;
+      SV.episodes = eps;
+      SV.seasons = [];
+      eps.forEach(function (e) { if (SV.seasons.indexOf(e.season) < 0) SV.seasons.push(e.season); });
+      // On se place sur l'épisode en cours, sinon sur le premier.
+      var r = seriesResumeOf(s.id), at = 0;
+      if (r) for (var i = 0; i < eps.length; i++) if (eps[i].id === r.ep) at = i;
+      SV.season = eps.length ? SV.seasons.indexOf(eps[at].season) : 0;
+      SV.index = eps.length ? at - firstOfSeason(SV.seasons[SV.season]) : 0;
+      SV.first = Math.max(0, SV.index - 3);
+      if (S.screen === 'series') renderSeries();
+    }, function () {
+      SV.episodes = []; SV.error = 'Épisodes indisponibles pour le moment.';
+      if (S.screen === 'series') renderSeries();
+    });
+  }
+
+  function firstOfSeason(season) {
+    for (var i = 0; i < SV.episodes.length; i++) if (SV.episodes[i].season === season) return i;
+    return 0;
+  }
+
+  function seasonEpisodes() {
+    var season = SV.seasons[SV.season];
+    return (SV.episodes || []).filter(function (e) { return e.season === season; });
+  }
+
+  function renderSeries() {
+    var s = SV.series, r = seriesResumeOf(s.id);
+    var meta = [s.year, s.genre, s.rating ? '★ ' + s.rating : ''].filter(Boolean).join(' · ');
+    var h = '<div class="side"><div class="poster">' + (s.icon ? '<img src="' + esc(s.icon) + '" onerror="this.remove()">' : esc(L.cleanTitle(s.name))) + '</div>' +
+      '<h1>' + esc(L.cleanTitle(s.name)) + '</h1><div class="meta">' + esc(meta) + '</div><div class="plot">' + esc(s.plot || '') + '</div></div><div class="main">';
+    if (!SV.episodes) h += '<div class="empty">Chargement des épisodes…</div>';
+    else if (!SV.episodes.length) h += '<div class="empty">' + esc(SV.error || 'Aucun épisode pour cette série.') + '</div>';
+    else {
+      h += '<div class="seasons">';
+      var sFirst = Math.max(0, Math.min(SV.season - 2, SV.seasons.length - 7));
+      for (var i = sFirst; i < SV.seasons.length && i < sFirst + 7; i++) {
+        h += '<div class="season' + (i === SV.season ? ' sel' : '') + (i === SV.season && SV.zone === 'seasons' ? ' f' : '') + '">Saison ' + SV.seasons[i] + '</div>';
+      }
+      h += '</div>';
+      var list = seasonEpisodes(), vis = 9;
+      if (SV.index >= list.length) SV.index = list.length - 1;
+      if (SV.index < SV.first) SV.first = SV.index;
+      if (SV.index >= SV.first + vis) SV.first = SV.index - vis + 1;
+      for (var j = SV.first; j < Math.min(list.length, SV.first + vis); j++) {
+        var e = list[j], cur = r && r.ep === e.id;
+        var dur = e.duration ? e.duration.replace(/^00:/, '').replace(/^0/, '') : '';
+        h += '<div class="ep' + (SV.zone === 'episodes' && j === SV.index ? ' f' : '') + '"><div class="no">E' + e.num + '</div><div class="tt">' +
+          (cur ? '▶ ' : '') + esc(L.episodeTitle(e, s)) + '</div><div class="du">' + esc(dur) + '</div>' +
+          (cur && r.dur ? '<div class="bar"><i style="width:' + Math.min(100, Math.round(r.pos * 100 / r.dur)) + '%"></i></div>' : '') + '</div>';
+      }
+    }
+    $('seriesView').innerHTML = h + '</div>';
+  }
+
+  function seriesKey(k) {
+    if (k === KEY.BACK || k === KEY.ESC || k === KEY.BACKSPACE) return closeSeries();
+    if (!SV.episodes || !SV.episodes.length) return;
+    var list = seasonEpisodes();
+    if (k === KEY.LEFT || k === KEY.RIGHT) {
+      var ns = SV.season + (k === KEY.RIGHT ? 1 : -1);
+      if (ns >= 0 && ns < SV.seasons.length) { SV.season = ns; SV.index = 0; SV.first = 0; }
+    } else if (k === KEY.UP) {
+      if (SV.zone === 'episodes' && SV.index > 0) SV.index--; else SV.zone = 'seasons';
+    } else if (k === KEY.DOWN) {
+      if (SV.zone === 'seasons') SV.zone = 'episodes'; else if (SV.index < list.length - 1) SV.index++;
+    } else if (k === KEY.CH_UP) SV.index = Math.max(0, SV.index - 9);
+    else if (k === KEY.CH_DOWN) SV.index = Math.min(list.length - 1, SV.index + 9);
+    else if (k === KEY.ENTER) {
+      if (SV.zone === 'seasons') { SV.zone = 'episodes'; renderSeries(); return; }
+      return askEpisode(SV.episodes.indexOf(list[SV.index]));
+    } else return;
+    renderSeries();
+  }
+
+  function closeSeries() {
+    SV.series = null;
+    $('seriesView').classList.add('hidden');
+    S.world = 'vod';
+    showHome();
+  }
+
+  /** Un épisode sous forme de « film » pour le lecteur, avec la suite de la série. */
+  function episodeItem(s, all, index) {
+    var e = all[index];
+    return { id: e.id, name: L.cleanTitle(s.name) + ' · S' + e.season + ' E' + e.num, icon: e.image || s.icon, ext: e.ext,
+      seriesId: s.id, season: e.season, episode: e.num, series: s, all: all, index: index };
+  }
+
+  function askEpisode(index) {
+    var s = SV.series, all = SV.episodes, e = all[index], r = seriesResumeOf(s.id), m = episodeItem(s, all, index);
+    if (!r || r.ep !== e.id || r.pos < 60000) return playMovie(m, 0);
+    D.opts = [{ label: 'Reprendre à ' + fmtDur(r.pos), act: function () { playMovie(m, r.pos); } },
+      { label: 'Depuis le début', act: function () { playMovie(m, 0); } }];
+    D.index = 0; D.open = true;
+    renderDialog(m.name);
+  }
+
+  /** Série : on retient l'épisode même tout juste commencé, pour reprendre au bon endroit. */
+  function saveSeriesResume(m, pos, dur) {
+    var s = m.series;
+    S.seriesResume = S.seriesResume.filter(function (r) { return r.series.id !== s.id; });
+    S.seriesResume.unshift({ series: { id: s.id, name: s.name, icon: s.icon, categoryId: s.categoryId, plot: (s.plot || '').substring(0, 400), genre: s.genre, year: s.year },
+      ep: m.id, s: m.season, e: m.episode, pos: Math.max(0, pos), dur: dur });
+    S.seriesResume = S.seriesResume.slice(0, 20);
+    saveAcc('seriesResume', S.seriesResume);
+  }
+
+  /** Dernier épisode fini : la série sort de « Séries en cours ». */
+  function finishSeries(id) {
+    S.seriesResume = S.seriesResume.filter(function (r) { return r.series.id !== id; });
+    saveAcc('seriesResume', S.seriesResume);
+  }
+
   // Choix « Reprendre / Depuis le début ».
   var D = { open: false, opts: [], index: 0 };
   function askMovie(m) {
@@ -1052,8 +1419,12 @@
   function dialogKey(k) {
     if (k === KEY.UP) D.index = Math.max(0, D.index - 1);
     else if (k === KEY.DOWN) D.index = Math.min(D.opts.length - 1, D.index + 1);
-    else if (k === KEY.ENTER) { D.open = false; $('dialog').classList.add('hidden'); D.opts[D.index].act(); return; }
-    else if (k === KEY.BACK || k === KEY.ESC || k === KEY.BACKSPACE) { D.open = false; $('dialog').classList.add('hidden'); return; }
+    else if (k === KEY.ENTER) { D.open = false; D.onBack = null; $('dialog').classList.add('hidden'); D.opts[D.index].act(); return; }
+    else if (k === KEY.BACK || k === KEY.ESC || k === KEY.BACKSPACE) {
+      D.open = false; $('dialog').classList.add('hidden');
+      var back = D.onBack; D.onBack = null; if (back) back();
+      return;
+    }
     renderDialog();
   }
 
@@ -1061,17 +1432,18 @@
   function playMovie(m, startMs) {
     M.movie = m;
     S.screen = 'movie';
+    $('seriesView').classList.add('hidden');
     document.body.classList.add('playing');
     $('player-ui').classList.remove('hidden');
     $('banner').classList.add('hidden');
     $('spinner').classList.remove('hidden');
-    player.play(S.api.movieUrl(m.id, m.ext), {
+    player.play(m.seriesId ? S.api.episodeUrl(m.id, m.ext) : S.api.movieUrl(m.id, m.ext), {
       vod: true,
       startMs: startMs,
       onReady: function () { $('spinner').classList.add('hidden'); showMovieBar(); },
       onBuffering: function (on) { $('spinner').classList.toggle('hidden', !on); },
-      onError: function () { $('spinner').classList.add('hidden'); toast('Ce film ne peut pas être lu.', 4000); closeMovie(false); },
-      onEnd: function () { closeMovie(true); }
+      onError: function () { $('spinner').classList.add('hidden'); toast(m.seriesId ? 'Cet épisode ne peut pas être lu.' : 'Ce film ne peut pas être lu.', 4000); closeMovie(false); },
+      onEnd: function () { if (!playNextEpisode()) closeMovie(true); }
     });
     clearInterval(M.saveTimer);
     M.saveTimer = setInterval(saveResume, 30000);
@@ -1080,12 +1452,17 @@
   function saveResume(finished) {
     if (!M.movie) return;
     var pos = player.position(), dur = player.duration(), id = M.movie.id;
+    if (M.movie.seriesId) {
+      if (finished) finishSeries(M.movie.seriesId);
+      else if (pos > 0 || dur > 0) saveSeriesResume(M.movie, pos, dur);
+      return;
+    }
     S.resume = S.resume.filter(function (r) { return r.movie.id !== id; });
     if (!finished && dur > 0 && pos > 120000 && pos < dur * 0.95) {
       S.resume.unshift({ movie: { id: id, name: M.movie.name, icon: M.movie.icon, ext: M.movie.ext, categoryId: M.movie.categoryId }, pos: pos, dur: dur });
     }
     S.resume = S.resume.slice(0, 20);
-    save('resume', S.resume);
+    saveAcc('resume', S.resume);
   }
 
   function showMovieBar() {
@@ -1123,8 +1500,22 @@
     else if (k === KEY.BACK || k === KEY.ESC || k === KEY.BACKSPACE || k === KEY.STOP) closeMovie(false);
   }
 
+  /** Fin d'un épisode : le suivant démarre (sa reprise part de zéro). */
+  function playNextEpisode() {
+    var m = M.movie;
+    if (!m || !m.seriesId || m.index + 1 >= m.all.length) return false;
+    var next = episodeItem(m.series, m.all, m.index + 1);
+    saveSeriesResume(next, 0, 0);
+    clearInterval(M.saveTimer);
+    player.stop();
+    toast('Épisode suivant : ' + next.name, 3500);
+    playMovie(next, 0);
+    return true;
+  }
+
   function closeMovie(finished) {
     if (S.screen !== 'movie') return;
+    var m = M.movie;
     saveResume(finished);
     clearInterval(M.saveTimer);
     player.stop();
@@ -1132,6 +1523,19 @@
     $('mbar').classList.add('hidden');
     $('spinner').classList.add('hidden');
     S.world = 'vod';
+    if (m && m.seriesId && SV.series && SV.series.id === m.seriesId) {
+      // Retour à la fiche de la série, sur l'épisode qu'on regardait.
+      document.body.classList.remove('playing');
+      $('player-ui').classList.add('hidden');
+      S.screen = 'series';
+      var list = seasonEpisodes(), at = -1;
+      for (var i = 0; i < list.length; i++) if (list[i].id === m.id) at = i;
+      if (at < 0 && SV.episodes) { SV.season = SV.seasons.indexOf(m.season); list = seasonEpisodes(); for (var j = 0; j < list.length; j++) if (list[j].id === m.id) at = j; }
+      if (at >= 0) SV.index = at;
+      $('seriesView').classList.remove('hidden');
+      renderSeries();
+      return;
+    }
     showHome();
   }
 
@@ -1140,9 +1544,11 @@
     var k = ev.keyCode;
     if (S.screen === 'login') { if (loginKey(k)) ev.preventDefault(); return; }
     ev.preventDefault();
+    if (S.screen === 'offline') return offlineKey(k);
     if (D.open) return dialogKey(k);
     if (S.screen === 'live') return liveKey(k);
     if (S.screen === 'movie') return movieKey(k);
+    if (S.screen === 'series') return seriesKey(k);
     if (S.screen !== 'home') { if (k === KEY.BACK) exitApp(); return; }
     if (k === KEY.BACK || k === KEY.ESC || k === KEY.BACKSPACE) return homeBack();
     homeKey(k);

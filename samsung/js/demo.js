@@ -94,6 +94,24 @@
     vodCategories: function () { return later(VCATS.map(function (c) { return { id: c[0], name: c[1] }; })); },
     vodStreams: function (cat) { return later(root.DarLogic.parseMovies(movies(cat), cat)); },
     vodInfo: function () { return later({ plot: 'Un film de démonstration pour essayer DarTV sur l’ordinateur.', genre: 'Aventure', duration: '01:52:00', year: '2026' }); },
+    seriesCategories: function () {
+      return later([['153', 'FRANCE SÉRIES'], ['1709', 'مسلسلات تونسية'], ['214', 'FRANCE ENFANTS'], ['90', 'EN - SERIES']].map(function (c) { return { id: c[0], name: c[1] }; }));
+    },
+    seriesList: function (cat) {
+      var names = ['Le Bureau', 'Nouba', 'Choufli Hal', 'La Casa', 'Les Mystères', 'Ouled Moufida', 'Dar Lakhwet', 'Le Phare'];
+      return later(root.DarLogic.parseSeriesList(names.map(function (n, i) {
+        return { series_id: Number(cat) * 100 + i, name: 'FR - ' + n + ' (' + (2020 + i % 5) + ')', cover: '', plot: 'Une série de démonstration.', genre: 'Drame', last_modified: String(1790000000 + i * 1000), rating: '7' };
+      }), cat));
+    },
+    seriesEpisodes: function () {
+      var eps = {};
+      for (var s = 1; s <= 3; s++) {
+        eps[s] = [];
+        for (var e = 1; e <= 8; e++) eps[s].push({ id: String(s * 100 + e), episode_num: e, season: s, title: 'X - S0' + s + 'E0' + e + ' - Épisode ' + e, container_extension: 'mp4', info: { duration: '00:42:00', plot: 'Résumé de démonstration.' } });
+      }
+      return later(root.DarLogic.parseEpisodes({ episodes: eps }));
+    },
+    episodeUrl: function () { return 'about:blank'; },
     streamUrl: function () { return 'about:blank'; },
     movieUrl: function () { return 'about:blank'; }
   };

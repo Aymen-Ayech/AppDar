@@ -429,6 +429,82 @@
     return movies.slice().sort(function (a, b) { return b.added - a.added; }).slice(0, limit);
   }
 
+  // ---------- Séries (Series.kt) ----------
+  function str(v) { return (v === null || v === undefined || v === 'null') ? '' : String(v).trim(); }
+
+  /** Liste de séries d'une catégorie (résumé, genre et année sont déjà dans la liste). */
+  function parseSeriesList(arr, categoryId) {
+    var out = [];
+    if (!arr || !arr.length) return out;
+    for (var i = 0; i < arr.length; i++) {
+      var o = arr[i];
+      if (!o) continue;
+      var id = parseInt(o.series_id, 10);
+      if (isNaN(id)) continue;
+      var cover = str(o.cover), rating = parseFloat(str(o.rating));
+      var y = (str(o.releaseDate) || str(o.release_date)).substring(0, 4);
+      out.push({
+        id: id,
+        name: str(o.name),
+        icon: cover.indexOf('http') === 0 ? cover : null,
+        rating: rating > 0 ? rating : null,
+        modified: parseInt(str(o.last_modified), 10) || 0,
+        categoryId: categoryId,
+        plot: str(o.plot),
+        genre: str(o.genre),
+        year: /^\d{4}$/.test(y) ? y : movieYear(str(o.name))
+      });
+    }
+    return out;
+  }
+
+  /** Séries mises à jour récemment d'abord (nouveaux épisodes). */
+  function newestSeries(list, limit) {
+    return list.slice().sort(function (a, b) { return b.modified - a.modified; }).slice(0, limit);
+  }
+
+  /** Épisodes de toutes les saisons, dans l'ordre (saison puis numéro). */
+  function parseEpisodes(json) {
+    var out = [], eps = json && json.episodes;
+    function add(seasonKey, arr) {
+      for (var i = 0; i < arr.length; i++) {
+        var o = arr[i];
+        if (!o) continue;
+        var id = parseInt(o.id, 10);
+        if (isNaN(id)) continue;
+        var info = o.info || {}, img = str(info.movie_image);
+        out.push({
+          id: id,
+          season: parseInt(o.season, 10) || seasonKey,
+          num: parseInt(o.episode_num, 10) || (i + 1),
+          title: str(o.title),
+          ext: str(o.container_extension) || 'mp4',
+          duration: str(info.duration),
+          plot: str(info.plot),
+          image: img.indexOf('http') === 0 ? img : null
+        });
+      }
+    }
+    if (eps && typeof eps === 'object') {
+      if (eps.length !== undefined) {
+        for (var s = 0; s < eps.length; s++) if (eps[s] && eps[s].length !== undefined) add(s + 1, eps[s]);
+      } else {
+        for (var k in eps) if (eps.hasOwnProperty(k) && eps[k] && eps[k].length !== undefined) add(parseInt(k, 10) || 0, eps[k]);
+      }
+    }
+    out.sort(function (a, b) { return a.season - b.season || a.num - b.num; });
+    return out;
+  }
+
+  /** « Ma Série - S01E03 - Le retour » → « Le retour » ; sinon le titre tel quel. */
+  function episodeTitle(e, series) {
+    var t = e.title, m = /S\d{1,2}\s*E\d{1,3}\s*[-:]?\s*/i.exec(t);
+    if (m) t = t.substring(m.index + m[0].length);
+    if (series && series.name && t.indexOf(series.name) === 0) t = t.substring(series.name.length);
+    t = t.replace(/^[\s\-:·]+|[\s\-:·]+$/g, '');
+    return t || ('Épisode ' + e.num);
+  }
+
   // ---------- Petites aides ----------
   function decodeBase64(s) {
     if (!s) return '';
@@ -452,6 +528,7 @@
     parseMatch: parseMatch, collectMatches: collectMatches, isLive: isLive,
     VOD_RULES: VOD_RULES, pickVod: pickVod, browseOrder: browseOrder,
     cleanTitle: cleanTitle, movieYear: movieYear, parseMovies: parseMovies, newest: newest,
+    parseSeriesList: parseSeriesList, newestSeries: newestSeries, parseEpisodes: parseEpisodes, episodeTitle: episodeTitle,
     decodeBase64: decodeBase64, hhmm: hhmm, pad2: pad2
   };
   root.DarLogic = api;

@@ -141,6 +141,25 @@
     });
   };
 
+  // ---------- Séries ----------
+  Xtream.prototype.seriesCategories = function () {
+    return this.get(this.apiUrl('get_series_categories')).then(parseCategories);
+  };
+
+  Xtream.prototype.seriesList = function (catId) {
+    return this.get(this.apiUrl('get_series', '&category_id=' + encodeURIComponent(catId)), 60000)
+      .then(function (arr) { return L.parseSeriesList(arr, catId); });
+  };
+
+  Xtream.prototype.seriesEpisodes = function (id) {
+    return this.get(this.apiUrl('get_series_info', '&series_id=' + id), 60000).then(L.parseEpisodes);
+  };
+
+  Xtream.prototype.episodeUrl = function (id, ext) {
+    var a = this.account;
+    return this.base + '/series/' + encodeURIComponent(a.username) + '/' + encodeURIComponent(a.password) + '/' + id + '.' + ext;
+  };
+
   Xtream.prototype.streamUrl = function (id, ext) {
     var a = this.account;
     return this.base + '/live/' + encodeURIComponent(a.username) + '/' + encodeURIComponent(a.password) + '/' + id + '.' + ext;
