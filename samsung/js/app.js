@@ -11,7 +11,7 @@
 (function (root) {
   'use strict';
   var L = root.DarLogic;
-  var VERSION = '1.4.0';
+  var VERSION = '1.4.1';
 
   // ---------- Stockage (sur la télé seulement) ----------
   function load(key, def) {
@@ -1268,10 +1268,15 @@
   var Q = { text: '', films: [], series: [], token: 0, running: false, done: 0, total: 0, idx: { mv: {}, sr: {} } };
   var MAX_FOUND = 120;
   var SEARCH_ENABLED = true; // interrupteur de sécurité
+  var SEARCH_MIN_FREE_MB = 500;
+  function freeMemoryMb() {
+    try { return Math.round(root.tizen.systeminfo.getAvailableMemory() / 1048576); } catch (e) { return null; }
+  }
 
   function searchTabOpen() { return S.world === 'vod' && tabKey() === 'search'; }
 
   function searchStatus(empty) {
+    if (Q.blocked) return Q.blocked;
     if (!Q.text) return 'Tapez un titre (film ou série), puis OK.';
     if (Q.running) return Q.step ? 'Première recherche : téléchargement de la liste des ' + Q.step + '… ' + (Q.prepared ? Q.prepared + ' titres prêts' : '(une seule fois)') : 'Recherche de « ' + Q.text + ' »…';
     if (empty) return 'Aucun film ni série pour « ' + Q.text + ' ».';
@@ -1390,6 +1395,18 @@
     Q.text = text; Q.films = []; Q.series = []; Q.prepared = 0;
     S.zone = 'search';
     if (!words.length) { Q.running = false; renderBody(); return; }
+    // Garde-fou mémoire : la liste complète prend environ 300 Mo (mesuré sur la UE55NU7402).
+    // Sur une télé qui n'a pas assez de mémoire libre, on ne télécharge rien.
+    if (!FULL.mv || !FULL.sr) {
+      var free = freeMemoryMb();
+      if (free !== null && free < SEARCH_MIN_FREE_MB) {
+        Q.running = false;
+        Q.blocked = 'Recherche indisponible sur cette télé : pas assez de mémoire libre (' + free + ' Mo, il en faut ' + SEARCH_MIN_FREE_MB + '). Utilisez « Parcourir ».';
+        renderBody();
+        return;
+      }
+    }
+    Q.blocked = '';
     Q.running = true;
     Q.step = FULL.mv ? '' : 'films';
     renderBody();
