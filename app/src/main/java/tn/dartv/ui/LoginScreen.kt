@@ -41,7 +41,11 @@ import tn.dartv.AppViewModel
 @Composable
 fun LoginScreen(vm: AppViewModel) {
     // Après « Changer de compte », le compte précédent est pré-rempli : un appui suffit pour revenir.
-    val prev = remember { vm.prefs.previousAccount }
+    // Pour AJOUTER un fournisseur, les champs restent vides.
+    val adding = vm.addingAccount != null
+    val prev = remember { if (adding) null else vm.prefs.previousAccount }
+    // Ajout d'un fournisseur : Retour revient au fournisseur d'avant.
+    androidx.activity.compose.BackHandler(enabled = adding) { vm.cancelAddAccount() }
     var server by rememberSaveable { mutableStateOf(prev?.server ?: "http://") }
     var user by rememberSaveable { mutableStateOf(prev?.username ?: "") }
     var pass by rememberSaveable { mutableStateOf(prev?.password ?: "") }
@@ -82,7 +86,7 @@ fun LoginScreen(vm: AppViewModel) {
     ) {
         Text("DarTV", style = MaterialTheme.typography.displaySmall, color = Accent)
         Text(
-            "Connectez votre compte IPTV (Xtream Codes)",
+            if (adding) "Ajouter un fournisseur IPTV (Xtream Codes) · Retour pour annuler" else "Connectez votre compte IPTV (Xtream Codes)",
             style = MaterialTheme.typography.titleMedium,
             color = Color.LightGray,
         )

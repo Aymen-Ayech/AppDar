@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,7 +48,7 @@ private val SidePad = 56.dp
  * OK sur l'autre monde pour y passer.
  */
 @Composable
-fun WorldBar(live: Boolean, onDirect: () -> Unit, onVod: () -> Unit) {
+fun WorldBar(live: Boolean, onDirect: () -> Unit, onVod: () -> Unit, account: String = "", onAccount: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().padding(start = SidePad, end = SidePad, top = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -63,7 +64,36 @@ fun WorldBar(live: Boolean, onDirect: () -> Unit, onVod: () -> Unit) {
             WorldChip("À LA DEMANDE", active = !live, activeColor = Gold, onClick = onVod)
         }
         Spacer(Modifier.weight(1f))
+        // Bouton Utilisateur : fournisseur en cours ; OK pour en changer ou en ajouter un.
+        if (onAccount != null) {
+            UserChip(account, onAccount)
+            Spacer(Modifier.width(18.dp))
+        }
         Clock()
+    }
+}
+
+@Composable
+private fun UserChip(label: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(shape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color(0xFF1E2433),
+            contentColor = Color(0xFFB4BAC6),
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black,
+        ),
+    ) {
+        Text(
+            "👤 " + label.ifEmpty { "Fournisseur" },
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp).widthIn(max = 220.dp),
+        )
     }
 }
 
@@ -129,7 +159,7 @@ fun VodHome(vm: AppViewModel) {
     Box(Modifier.fillMaxSize()) {
         Backdrop()
         Column(Modifier.fillMaxSize()) {
-            WorldBar(live = false, onDirect = vm::leaveVod, onVod = {})
+            WorldBar(live = false, onDirect = vm::leaveVod, onVod = {}, account = vm.activeAccountLabel, onAccount = vm::openAccounts)
             TabRow(
                 selectedTabIndex = tab.ordinal,
                 modifier = Modifier.padding(start = SidePad, end = SidePad, top = 6.dp),
@@ -152,6 +182,7 @@ fun VodHome(vm: AppViewModel) {
 
             when (tab) {
                 VodTab.BROWSE -> VodBrowsePane(vm)
+                VodTab.SEARCH -> SearchPane(vm)
                 else -> {
                     val m = focusedMovie.value
                     val sr = focusedSeries.value

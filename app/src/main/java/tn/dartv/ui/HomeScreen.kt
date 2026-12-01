@@ -182,7 +182,7 @@ internal fun Backdrop() {
 
 @Composable
 private fun TopBar(vm: AppViewModel, tab: Tab, focusFirst: Boolean, focus: FocusRequester) {
-    WorldBar(live = true, onDirect = {}, onVod = vm::enterVod)
+    WorldBar(live = true, onDirect = {}, onVod = vm::enterVod, account = vm.activeAccountLabel, onAccount = vm::openAccounts)
     Row(
         Modifier.fillMaxWidth().padding(start = SidePad, end = SidePad, top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -584,10 +584,16 @@ private fun SettingsPane(vm: AppViewModel) {
             LaunchedEffect(confirm) { if (confirm) { kotlinx.coroutines.delay(5_000); confirm = false } }
             SettingTile(
                 "⇄",
-                "Changer de compte",
-                if (confirm) "Appuyez encore pour vous déconnecter" else "Se déconnecter",
+                "Se déconnecter",
+                if (confirm) "Appuyez encore pour vous déconnecter" else "Revenir à l'écran de connexion",
             ) { if (confirm) vm.logout() else confirm = true }
         }
+        item {
+            SettingTile("👤", "Fournisseur IPTV", "${vm.activeAccountLabel} · ${vm.accountList.size} en tout · OK pour changer ou ajouter") {
+                vm.openAccounts()
+            }
+        }
+
     }
 }
 
@@ -621,3 +627,4 @@ private fun SettingTile(
         }
     }
 }
+

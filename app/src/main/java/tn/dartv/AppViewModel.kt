@@ -36,6 +36,7 @@ import tn.dartv.data.Prefs
 import tn.dartv.data.Sections
 import tn.dartv.data.Updater
 import tn.dartv.data.XtreamApi
+import tn.dartv.data.XtreamException
 import java.io.File
 
 sealed interface Screen {
@@ -47,6 +48,8 @@ sealed interface Screen {
     data object Diagnostic : Screen
     data object SystemCheck : Screen
     data object RemoteInfo : Screen
+    /** Fournisseurs IPTV enregistrés (bouton 👤). */
+    data object Accounts : Screen
     data class Player(val channels: List<Channel>, val index: Int) : Screen
     /** [next] : épisodes suivants, lancés à la fin de celui-ci. */
     data class MoviePlayer(val movie: Movie, val startMs: Long, val next: List<Movie> = emptyList()) : Screen
@@ -66,7 +69,7 @@ enum class World { LIVE, VOD }
 
 /** Onglets du monde « À la demande ». */
 enum class VodTab(val label: String) {
-    RESUME("Reprendre"), FILMS("Films"), SERIES("Séries"), KIDS("Enfants"), BROWSE("Parcourir")
+    RESUME("Reprendre"), FILMS("Films"), SERIES("Séries"), KIDS("Enfants"), BROWSE("Parcourir"), SEARCH("🔍 Rechercher")
 }
 
 /** Affichage des cartes : du plus léger au plus joli. */
@@ -266,6 +269,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 accountInfo = withContext(Dispatchers.IO) { client.login() }
                 DiagLog.info("Connexion réussie à ${client.host}")
                 prefs.account = account
+                addingAccount = null
+                loadAccountState()
                 api = client
                 screen = Screen.Loading
                 refresh(initial = true)
@@ -278,8 +283,72 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- Plusieurs fournisseurs ----------
+    var accountList by mutableStateOf(prefs.accounts); private set
+    val activeAccountId: String? get() = prefs.activeId
+    val activeAccountLabel: String get() = prefs.active?.label ?: ""
+    /** Écran de connexion ouvert pour AJOUTER un fournisseur (Retour revient au précédent). */
+    var addingAccount by mutableStateOf<String?>(null); private set
+
+    /** Recharge ce qui est propre au fournisseur en cours (favoris, reprises…). */
+    private fun loadAccountState() {
+        accountList = prefs.accounts
+        hidden = prefs.hidden
+        favorites = prefs.favorites
+        recent = prefs.recent
+        resumeList = Vod.resumeFromJson(prefs.vodResume)
+        seriesResumeList = SeriesData.resumeFromJson(prefs.seriesResume)
+        lastRefreshAt = prefs.lastRefresh.takeIf { it > 0 }
+    }
+
+    fun switchAccount(id: String) {
+        val target = prefs.accounts.firstOrNull { it.id == id } ?: return
+        if (id == prefs.activeId && api != null && screen != Screen.Login) { screen = Screen.Home; return }
+        clearCatalog()
+        prefs.activeId = id
+        addingAccount = null
+        loadAccountState()
+        api = XtreamApi(target.account)
+        start()
+    }
+
+    fun openAccounts() { screen = Screen.Accounts }
+
+    fun addAccount() {
+        val from = prefs.activeId
+        clearCatalog()
+        prefs.activeId = null
+        addingAccount = from ?: ""
+        loginError = null
+        screen = Screen.Login
+    }
+
+    /** Retour pendant l'ajout : on revient au fournisseur d'avant. */
+    fun cancelAddAccount(): Boolean {
+        val back = addingAccount ?: return false
+        addingAccount = null
+        if (back.isNotEmpty() && prefs.accounts.any { it.id == back }) { switchAccount(back); return true }
+        return false
+    }
+
+    fun deleteActiveAccount() {
+        val id = prefs.activeId ?: return
+        clearCatalog()
+        prefs.removeAccount(id)
+        accountList = prefs.accounts
+        val next = accountList.firstOrNull()
+        if (next != null) switchAccount(next.id) else { loadAccountState(); screen = Screen.Login }
+    }
+
     fun logout() {
         prefs.logout()
+        clearCatalog()
+        accountList = prefs.accounts
+        screen = Screen.Login
+    }
+
+    /** Oublie tout ce qui vient du fournisseur en cours (liste, catalogue, état affiché). */
+    private fun clearCatalog() {
         catFile.delete()
         streamFile.delete()
         api = null
@@ -296,7 +365,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         seriesRows.clear(); seriesRowsAt.clear(); rawSeriesCategories = emptyList(); seriesCategories = emptyList(); seriesResumeList = emptyList()
         world = World.LIVE
         vodState = VodState.IDLE
-        screen = Screen.Login
+        clearSearch()
     }
 
     // ---------- Chargement ----------
@@ -889,6 +958,147 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         world = World.VOD
         screen = Screen.Home
     }
+
+    // ---------- Recherche de films et de séries ----------
+    // Le fournisseur n'a pas de recherche : on télécharge la liste complète des films, puis celle
+    // des séries (une seule demande chacune, gardée 6 h sur la box), et on cherche dedans.
+    // Jamais de rafale de demandes : après un échec, on attend 10 minutes avant de réessayer.
+
+    private class SearchEntry(val key: String, val movie: Movie?, val series: Series?)
+
+    var searchText by mutableStateOf("")
+    var searchMovies by mutableStateOf<List<Movie>>(emptyList()); private set
+    var searchSeries by mutableStateOf<List<Series>>(emptyList()); private set
+    var searchStatus by mutableStateOf<String?>(null); private set
+    var searching by mutableStateOf(false); private set
+    private var fullMovies: List<SearchEntry>? = null
+    private var fullSeries: List<SearchEntry>? = null
+    private val catalogFailedAt = HashMap<String, Long>()
+    private var searchJob: kotlinx.coroutines.Job? = null
+
+    private fun clearSearch() {
+        searchJob?.cancel()
+        fullMovies = null; fullSeries = null; catalogFailedAt.clear()
+        searchText = ""; searchMovies = emptyList(); searchSeries = emptyList(); searchStatus = null; searching = false
+    }
+
+    fun search(query: String) {
+        val client = api ?: return
+        val words = searchWords(query)
+        searchText = query
+        searchJob?.cancel()
+        if (words.isEmpty()) { searchMovies = emptyList(); searchSeries = emptyList(); searchStatus = null; return }
+        searching = true
+        searchJob = viewModelScope.launch {
+            try {
+                if (fullMovies == null) searchStatus = "Première recherche : téléchargement de la liste des films (une seule fois)…"
+                val movies = fullMovies ?: loadCatalog(client, "get_vod_streams").also { fullMovies = it }
+                searchMovies = withContext(Dispatchers.Default) { findEntries(movies, words).mapNotNull { it.movie } }
+                if (fullSeries == null) searchStatus = "Première recherche : téléchargement de la liste des séries (une seule fois)…"
+                val series = fullSeries ?: loadCatalog(client, "get_series").also { fullSeries = it }
+                searchSeries = withContext(Dispatchers.Default) { findEntries(series, words).mapNotNull { it.series } }
+                searchStatus = if (searchMovies.isEmpty() && searchSeries.isEmpty()) "Aucun film ni série pour « $query »."
+                    else "${searchMovies.size} film(s) et ${searchSeries.size} série(s) pour « $query »"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                searchStatus = e.message ?: "Recherche impossible pour le moment"
+                DiagLog.error("Recherche : ${e.message}")
+            } finally {
+                searching = false
+            }
+        }
+    }
+
+    private fun findEntries(list: List<SearchEntry>, words: List<String>): List<SearchEntry> {
+        val out = ArrayList<SearchEntry>()
+        for (e in list) {
+            if (words.all { e.key.contains(it) }) {
+                out += e
+                if (out.size >= 150) break
+            }
+        }
+        return out
+    }
+
+    /** Liste complète, depuis le fichier gardé 6 h, sinon une seule demande au serveur. */
+    private suspend fun loadCatalog(client: XtreamApi, action: String): List<SearchEntry> = withContext(Dispatchers.IO) {
+        val f = File(vodDir, "all_$action.json")
+        val fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < 6 * 3_600_000L
+        if (!fresh) {
+            val failed = catalogFailedAt[action] ?: 0L
+            if (System.currentTimeMillis() - failed < 10 * 60_000L) {
+                if (!f.exists()) throw XtreamException("Liste indisponible pour le moment : réessayez dans quelques minutes.")
+            } else {
+                val tmp = File(vodDir, "all_$action.json.tmp")
+                try {
+                    client.downloadCatalog(action, tmp)
+                    if (!tmp.renameTo(f)) { tmp.copyTo(f, overwrite = true); tmp.delete() }
+                } catch (e: Exception) {
+                    catalogFailedAt[action] = System.currentTimeMillis()
+                    tmp.delete()
+                    if (!f.exists()) throw e // sinon l'ancienne copie suffit
+                }
+            }
+        }
+        withContext(Dispatchers.Default) { parseCatalog(f, action == "get_series") }
+    }
+
+    /** Lecture en flux : on ne garde que ce qu'il faut pour afficher et lancer. */
+    private fun parseCatalog(file: File, series: Boolean): List<SearchEntry> {
+        val out = ArrayList<SearchEntry>(40_000)
+        android.util.JsonReader(file.bufferedReader(Charsets.UTF_8, 64 * 1024)).use { r ->
+            r.beginArray()
+            while (r.hasNext()) {
+                var id = -1
+                var name = ""
+                var icon = ""
+                var rating = ""
+                var ext = ""
+                var cat = ""
+                var added = 0L
+                var plot = ""
+                var genre = ""
+                var year = ""
+                r.beginObject()
+                while (r.hasNext()) {
+                    val k = r.nextName()
+                    val t = r.peek()
+                    if (t != android.util.JsonToken.STRING && t != android.util.JsonToken.NUMBER) { r.skipValue(); continue }
+                    val v = r.nextString()
+                    when (k) {
+                        "stream_id", "series_id" -> id = v.toDoubleOrNull()?.toInt() ?: -1
+                        "name" -> name = v.trim()
+                        "stream_icon", "cover" -> icon = v
+                        "rating" -> rating = v
+                        "container_extension" -> ext = v
+                        "category_id" -> cat = v
+                        "added", "last_modified" -> added = v.toLongOrNull() ?: 0L
+                        "plot" -> plot = v.take(300)
+                        "genre" -> genre = v
+                        "releaseDate", "release_date" -> if (year.isEmpty()) year = v.take(4)
+                    }
+                }
+                r.endObject()
+                if (id < 0 || name.isEmpty() || GroupRules.isAdult(name)) continue
+                val key = " " + searchWords(name).joinToString(" ") + " "
+                val img = icon.takeIf { it.startsWith("http") }
+                val rate = rating.toDoubleOrNull()?.takeIf { it > 0 }
+                out += if (series) {
+                    SearchEntry(key, null, Series(id, name, img, rate, added, cat, plot, genre, year.takeIf { it.length == 4 && it.all(Char::isDigit) }))
+                } else {
+                    SearchEntry(key, Movie(id, name, img, rate, ext.ifBlank { "mp4" }, added, cat), null)
+                }
+            }
+            r.endArray()
+        }
+        out.trimToSize()
+        return out
+    }
+
+    private fun searchWords(s: String): List<String> =
+        Sections.normalize(s).map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("").split(' ').filter { it.isNotBlank() }
+
 
     // ---------- Matchs du jour ----------
     var matches by mutableStateOf<List<Matches.Match>>(emptyList()); private set

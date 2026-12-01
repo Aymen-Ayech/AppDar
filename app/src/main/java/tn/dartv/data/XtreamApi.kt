@@ -114,8 +114,20 @@ class XtreamApi(private val account: Account) {
      * Télécharge la liste des chaînes directement dans un fichier, sans la garder en mémoire
      * (57 000 chaînes = plusieurs dizaines de Mo : la charger d'un bloc fait ramer la box).
      */
-    fun downloadStreams(target: File) {
-        val c = URL(apiUrl("get_live_streams")).openConnection() as HttpURLConnection
+    fun downloadStreams(target: File) = downloadAction("get_live_streams", target)
+
+    /**
+     * Liste complète des films (« get_vod_streams ») ou des séries (« get_series ») dans un fichier,
+     * pour la recherche : UNE seule demande, comme IPTV Smarters (jamais catégorie par catégorie,
+     * ce qui avait fait bloquer la connexion de la maison par le serveur).
+     */
+    fun downloadCatalog(action: String, target: File) {
+        require(action == "get_vod_streams" || action == "get_series") { "Action non permise" }
+        downloadAction(action, target)
+    }
+
+    private fun downloadAction(action: String, target: File) {
+        val c = URL(apiUrl(action)).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000
         c.readTimeout = 90_000
         c.setRequestProperty("User-Agent", USER_AGENT)
