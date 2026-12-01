@@ -11,7 +11,7 @@
 (function (root) {
   'use strict';
   var L = root.DarLogic;
-  var VERSION = '1.2.0';
+  var VERSION = '1.2.1';
 
   // ---------- Stockage (sur la télé seulement) ----------
   function load(key, def) {
@@ -1579,5 +1579,30 @@
     }
   }
 
-  root.DarApp = { start: start, version: VERSION };
+  /**
+   * Diagnostic en lecture seule : noms des catégories du fournisseur (direct, films, séries),
+   * et lesquelles DarTV utilise déjà. Aucun identifiant n'est renvoyé.
+   * Résultat dans window.__catalogue quand c'est prêt.
+   */
+  function catalogue() {
+    if (!S.api) return 'pas connecté';
+    root.__catalogue = null;
+    function names(list, used) { return (list || []).map(function (c) { return { id: c.id, nom: c.name, utilise: used(c) }; }); }
+    var usedVod = {}, usedSeries = {};
+    Promise.all([
+      S.vodCats ? Promise.resolve(S.vodCats) : S.api.vodCategories(),
+      S.seriesCats ? Promise.resolve(S.seriesCats) : S.api.seriesCategories()
+    ]).then(function (r) {
+      ['films', 'kids'].forEach(function (g) { L.pickVod(r[0], g).forEach(function (p) { usedVod[p.category.id] = p.rule.title; }); });
+      ['series', 'kids_series'].forEach(function (g) { L.pickVod(r[1], g).forEach(function (p) { usedSeries[p.category.id] = p.rule.title; }); });
+      root.__catalogue = {
+        direct: names(S.categories, function (c) { return L.covers(c.name) ? 'rangée' : (L.usedBySections(c.name) ? 'extrait' : ''); }),
+        films: names(r[0], function (c) { return usedVod[c.id] || ''; }),
+        series: names(r[1], function (c) { return usedSeries[c.id] || ''; })
+      };
+    }, function (e) { root.__catalogue = { erreur: e.message }; });
+    return 'en cours';
+  }
+
+  root.DarApp = { start: start, version: VERSION, catalogue: catalogue };
 })(this);
