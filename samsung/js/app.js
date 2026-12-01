@@ -11,7 +11,7 @@
 (function (root) {
   'use strict';
   var L = root.DarLogic;
-  var VERSION = '1.2.2';
+  var VERSION = '1.3.0';
 
   // ---------- Stockage (sur la télé seulement) ----------
   function load(key, def) {
@@ -78,7 +78,7 @@
   var LIVE_TABS = L.TABS;
   var VOD_TABS = [
     { key: 'resume', label: 'Reprendre' }, { key: 'films', label: 'Films' }, { key: 'series', label: 'Séries' },
-    { key: 'vkids', label: 'Enfants' }, { key: 'browse', label: 'Parcourir' }
+    { key: 'vkids', label: 'Enfants' }, { key: 'browse', label: 'Parcourir' }, { key: 'search', label: '🔍 Rechercher' }
   ];
 
   // ---------- État ----------
@@ -539,6 +539,12 @@
     if (k === 'films') return mr.concat(S.vodRows.films || []);
     if (k === 'series') return sr.concat(S.seriesRows.series || []);
     if (k === 'vkids') return (S.vodRows.kids || []).concat(S.seriesRows.kids_series || []);
+    if (k === 'search') {
+      var out = [];
+      if (Q.films.length) out.push({ key: 'qfilms', title: 'Films trouvés', type: 'mv', items: Q.films });
+      if (Q.series.length) out.push({ key: 'qseries', title: 'Séries trouvées', type: 'sr', items: Q.series });
+      return out;
+    }
     if (k === 'browse') {
       var films = (S.vodCats ? L.browseOrder(S.vodCats) : []).map(function (c) {
         return { key: 'vcat:' + c.id, title: c.name, type: 'mv', items: S.moviesByCat[c.id] || null, vodCatId: c.id };
@@ -627,7 +633,7 @@
     $('rows').className = S.world === 'vod' ? 'rows-vod' : '';
     if (!rows.length) {
       var tk = tabKey(), msg = S.world === 'vod'
-        ? (tk === 'resume' ? 'Rien de commencé pour l’instant.'
+        ? (tk === 'search' ? searchStatus(true) : tk === 'resume' ? 'Rien de commencé pour l’instant.'
           : (tk === 'series' && S.seriesCats && !S.seriesLoading.series ? 'Aucune série trouvée pour votre abonnement.' : 'Chargement du catalogue…'))
         : (tabKey() === 'more' ? 'Aucun autre groupe.' : 'Aucune chaîne dans cet onglet.');
       $('rows').innerHTML = '<div class="empty">' + msg + '</div>';
@@ -738,6 +744,7 @@
   var heroInfoTimer;
   function renderHero() {
     if (!showHeroHere()) return;
+    if (tabKey() === 'search' && S.world === 'vod') return renderSearchBox();
     var hero = $('hero'), f = focusedItem();
     hero.classList.toggle('poster', S.world === 'vod');
     if (!f || !f.item) {
@@ -950,10 +957,12 @@
   function homeKey(k) {
     if (S.zone === 'top') return topKey(k);
     var tk = tabKey();
+    if (S.zone === 'search') return searchZoneKey(k);
     if (tk === 'guide') return guideKey(k);
     if (tk === 'settings') return settingsKey(k);
     var rows = currentRows(), p = posOf(), row = rows[p.row];
     if (k === KEY.UP) {
+      if ((p.row === 0 || !rows.length) && tk === 'search' && S.world === 'vod') { S.zone = 'search'; renderSearchBox(); renderRows(true); return; }
       if (p.row === 0 || !rows.length) { S.zone = 'top'; S.topIndex = (S.world === 'live' ? S.tab.live : S.tab.vod) + 1; renderTop(); renderRows(true); return; }
       p.row--; p.col = rows[p.row] ? (p.colFirst[rows[p.row].key] || 0) : 0;
     } else if (k === KEY.DOWN) {
@@ -977,11 +986,11 @@
     var userIndex = tabs.length + 1;
     if (k === KEY.LEFT && S.topIndex > 0) S.topIndex--;
     else if (k === KEY.RIGHT && S.topIndex < userIndex) S.topIndex++;
-    else if (k === KEY.DOWN) { S.zone = 'rows'; renderTop(); renderBody(); return; }
+    else if (k === KEY.DOWN) { S.zone = searchTabOpen() ? 'search' : 'rows'; renderTop(); renderBody(); return; }
     else if (k === KEY.ENTER) {
       if (S.topIndex === 0) { switchWorld(); return; }
       if (S.topIndex === userIndex) { openAccounts(); return; }
-      S.zone = 'rows'; renderTop(); renderBody(); return;
+      S.zone = searchTabOpen() ? 'search' : 'rows'; renderTop(); renderBody(); return;
     } else return;
     // Le contenu suit l'onglet survolé.
     if (S.topIndex > 0 && S.topIndex < userIndex) {
@@ -1249,6 +1258,114 @@
   }
 
   function resumeOf(id) { for (var i = 0; i < S.resume.length; i++) if (S.resume[i].movie.id === id) return S.resume[i]; return null; }
+
+  // ---------- Recherche (films et séries) ----------
+  // Le fournisseur n'a pas de recherche : on parcourt ses catégories (françaises d'abord, puis
+  // arabes, puis le reste) et on ne garde qu'un petit index des titres. La première recherche
+  // prend un peu de temps ; les suivantes sont immédiates.
+  var Q = { text: '', films: [], series: [], token: 0, running: false, done: 0, total: 0, idx: { mv: {}, sr: {} } };
+  var MAX_FOUND = 120;
+
+  function searchTabOpen() { return S.world === 'vod' && tabKey() === 'search'; }
+
+  function searchStatus(empty) {
+    if (!Q.text) return 'Tapez un titre (film ou série), puis OK.';
+    if (Q.running) return 'Recherche de « ' + Q.text + ' »… ' + Math.round(Q.done * 100 / Math.max(1, Q.total)) + ' % du catalogue';
+    if (empty) return 'Aucun film ni série pour « ' + Q.text + ' ».';
+    return Q.films.length + ' film(s) et ' + Q.series.length + ' série(s) pour « ' + Q.text + ' »';
+  }
+
+  function renderSearchBox() {
+    var hero = $('hero');
+    hero.classList.remove('poster');
+    if (!$('q')) {
+      hero.innerHTML = '<div class="k">RECHERCHER UN FILM OU UNE SÉRIE</div><input id="q" type="text" autocomplete="off" placeholder="Titre, acteur…">' +
+        '<div class="s" id="qstatus"></div><div class="d" id="qhint"></div>';
+      $('q').value = Q.text;
+    }
+    $('q').className = S.zone === 'search' ? 'f' : '';
+    $('qstatus').textContent = searchStatus(false);
+    var f = focusedItem();
+    $('qhint').textContent = S.zone === 'search' ? 'OK : écrire · ▼ : résultats' : (f && f.item ? L.cleanTitle(f.item.name) : '');
+  }
+
+  function searchZoneKey(k) {
+    if (k === KEY.UP) { S.zone = 'top'; S.topIndex = S.tab.vod + 1; renderTop(); renderSearchBox(); return; }
+    if (k === KEY.DOWN) { if (Q.films.length || Q.series.length) { S.zone = 'rows'; var p = posOf(); p.row = 0; p.col = 0; renderRows(true); } return; }
+    if (k === KEY.ENTER) { $('q').focus(); }
+  }
+
+  /** Pendant la saisie (clavier de la télé) : OK / Terminé lance la recherche. */
+  function searchTypingKey(k) {
+    var q = $('q');
+    if (k === KEY.ENTER || k === KEY.IME_DONE || k === KEY.DOWN) { q.blur(); runSearch(q.value); return true; }
+    if (k === KEY.IME_CANCEL || k === KEY.BACK || k === KEY.UP) { q.blur(); return true; }
+    return false;
+  }
+
+  function wordsOf(text) {
+    return L.normalize(text).replace(/[^A-Z0-9؀-ۿ ]/g, ' ').split(/\s+/).filter(function (w) { return w.length > 0; });
+  }
+
+  /** Index compact d'une catégorie : [id, titre normalisé, objet affichable]. */
+  function indexCategory(type, catId) {
+    var cache = Q.idx[type];
+    if (cache[catId]) return Promise.resolve(cache[catId]);
+    var known = type === 'mv' ? S.moviesByCat[catId] : S.seriesByCat[catId];
+    var p = known ? Promise.resolve(known) : (type === 'mv' ? S.api.vodStreams(catId) : S.api.seriesList(catId));
+    return p.then(function (list) {
+      cache[catId] = list.map(function (it) {
+        var o = type === 'mv'
+          ? { id: it.id, name: it.name, icon: it.icon, ext: it.ext, categoryId: catId, rating: it.rating }
+          : { id: it.id, name: it.name, icon: it.icon, categoryId: catId, rating: it.rating, year: it.year, genre: it.genre, plot: (it.plot || '').substring(0, 300) };
+        return [it.id, ' ' + wordsOf(it.name).join(' ') + ' ', o];
+      });
+      return cache[catId];
+    }, function () { cache[catId] = []; return []; });
+  }
+
+  function runSearch(text) {
+    text = String(text || '').trim();
+    var words = wordsOf(text), token = ++Q.token;
+    Q.text = text; Q.films = []; Q.series = []; Q.done = 0;
+    if (!words.length) { Q.running = false; renderBody(); return; }
+    Q.running = true;
+    S.zone = 'search';
+    var seen = { mv: {}, sr: {} };
+    function matches(norm) { for (var i = 0; i < words.length; i++) if (norm.indexOf(words[i]) < 0) return false; return true; }
+    Promise.all([
+      S.vodCats ? Promise.resolve(S.vodCats) : S.api.vodCategories().then(function (c) { return (S.vodCats = c.filter(function (x) { return !L.isAdult(x.name); })); }),
+      S.seriesCats ? Promise.resolve(S.seriesCats) : S.api.seriesCategories().then(function (c) { return (S.seriesCats = c.filter(function (x) { return !L.isAdult(x.name); })); })
+    ]).then(function (r) {
+      // Films et séries en alternance, pour avoir vite des deux.
+      var fm = L.browseOrder(r[0]), sr = L.browseOrder(r[1]), jobs = [];
+      for (var i = 0; i < Math.max(fm.length, sr.length); i++) {
+        if (fm[i]) jobs.push({ type: 'mv', id: fm[i].id });
+        if (sr[i]) jobs.push({ type: 'sr', id: sr[i].id });
+      }
+      Q.total = jobs.length;
+      var redraw = null;
+      function later() { if (!redraw) redraw = setTimeout(function () { redraw = null; if (token === Q.token && S.screen === 'home' && searchTabOpen()) renderBody(); }, 600); }
+      return runLimited(jobs, 4, function (job) {
+        if (token !== Q.token || (Q.films.length >= MAX_FOUND && Q.series.length >= MAX_FOUND)) return Promise.resolve();
+        return indexCategory(job.type, job.id).then(function (entries) {
+          if (token !== Q.token) return;
+          var out = job.type === 'mv' ? Q.films : Q.series;
+          for (var j = 0; j < entries.length && out.length < MAX_FOUND; j++) {
+            var e = entries[j];
+            if (!seen[job.type][e[0]] && matches(e[1])) { seen[job.type][e[0]] = 1; out.push(e[2]); }
+          }
+          Q.done++;
+          later();
+        });
+      });
+    }).then(function () {
+      if (token !== Q.token) return;
+      Q.running = false;
+      if (S.screen === 'home' && searchTabOpen()) renderBody();
+    }, function () { Q.running = false; toast('Recherche impossible pour le moment'); });
+    renderBody();
+  }
 
   // ---------- Séries ----------
   /** Catégories de séries (une fois), puis les rangées d'un onglet : « series » ou « kids_series ». */
@@ -1565,6 +1682,7 @@
   function onKey(ev) {
     var k = ev.keyCode;
     if (S.screen === 'login') { if (loginKey(k)) ev.preventDefault(); return; }
+    if (document.activeElement && document.activeElement.id === 'q') { if (searchTypingKey(k)) ev.preventDefault(); return; }
     ev.preventDefault();
     if (S.screen === 'offline') return offlineKey(k);
     if (D.open) return dialogKey(k);
@@ -1578,7 +1696,7 @@
 
   /** Retour : rangées → barre du haut → Direct → quitter (deux appuis). */
   function homeBack() {
-    if (S.zone === 'rows') { S.zone = 'top'; S.topIndex = (S.world === 'live' ? S.tab.live : S.tab.vod) + 1; renderTop(); renderBody(); return; }
+    if (S.zone === 'rows' || S.zone === 'search') { S.zone = 'top'; S.topIndex = (S.world === 'live' ? S.tab.live : S.tab.vod) + 1; renderTop(); renderBody(); return; }
     if (S.world === 'vod') { S.world = 'live'; S.topIndex = 0; renderTop(); renderBody(); return; }
     if (Date.now() - S.exitArmed < 2500) return exitApp();
     S.exitArmed = Date.now();

@@ -164,3 +164,7 @@ body.zap #banner { left: 660px; }
 .ep .bar { left: 92px; right: 22px; bottom: 10px; height: 4px; }
 .ep .bar i { height: 4px; }
 .card.mv .epl { position: absolute; left: 8px; top: 8px; background: #FFC94D; color: #11151F; font-size: 15px; font-weight: 800; padding: 2px 8px; border-radius: 6px; }
+
+/* ---------- Recherche ---------- */
+#hero #q { display: block; width: 1100px; height: 76px; margin: 14px 0 12px; font-size: 32px; padding: 0 24px; border-radius: 14px; border: 3px solid #3A4560; background: #11151F; color: #EDEFF3; outline: none; }
+#hero #q.f { border-color: #FFC94D; }
