@@ -569,6 +569,13 @@ private fun SettingsPane(vm: AppViewModel) {
                 "${vm.displayMode.label} : ${vm.displayMode.hint} · OK pour changer",
             ) { vm.nextDisplayMode() }
         }
+        item {
+            SettingTile(
+                "♪",
+                "Volume de DarTV",
+                "${vm.volumePercent} %" + (if (vm.volumePercent < 100) " : son plus doux" else "") + " · OK pour changer",
+            ) { vm.nextVolume() }
+        }
         item { SettingTile("☰", "Gérer les groupes", "Afficher ou masquer") { vm.openGroups() } }
         item {
             SettingTile("▶", "Reprise au démarrage", if (vm.autoResume) "Activée : ouvre la dernière chaîne" else "Désactivée") {

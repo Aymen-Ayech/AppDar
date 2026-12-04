@@ -63,6 +63,11 @@ class Prefs(context: Context) {
         get() = sp.getString("display", null) ?: "LIGHT"
         set(v) = sp.edit().putString("display", v).apply()
 
+    /** Volume propre à DarTV, en % (baisse le son avant la télé : les petits crans deviennent plus doux). */
+    var volume: Int
+        get() = sp.getInt("volume", 100)
+        set(v) = sp.edit().putInt("volume", v).apply()
+
     /** Version de l'organisation des rangées déjà appliquée (1 = rangées DarTV). */
     var layoutVersion: Int
         get() = sp.getInt("layoutVersion", 0)

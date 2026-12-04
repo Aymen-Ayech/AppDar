@@ -502,6 +502,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Groupe affiché par défaut : repris dans une rangée DarTV, ou ancienne règle (France/arabe en Info, Sport, Films). */
     private fun isDefaultVisible(name: String) = Sections.covers(name) || GroupRules.isDefaultVisible(name)
 
+    /** Volume de DarTV en % (100, 70, 50, 35, 25). */
+    var volumePercent by mutableStateOf(prefs.volume); private set
+    val playerVolume: Float get() = volumePercent / 100f
+
+    fun nextVolume() {
+        val steps = listOf(100, 70, 50, 35, 25)
+        volumePercent = steps[(steps.indexOf(volumePercent).coerceAtLeast(0) + 1) % steps.size]
+        prefs.volume = volumePercent
+    }
+
     /** Léger → Compact → Logos → Léger. */
     fun nextDisplayMode() {
         displayMode = DisplayMode.entries[(displayMode.ordinal + 1) % DisplayMode.entries.size]

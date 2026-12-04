@@ -137,7 +137,7 @@ fun PlayerScreen(vm: AppViewModel, state: Screen.Player) {
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
             .setLoadControl(loadControl)
             .build()
-            .apply { playWhenReady = true }
+            .apply { playWhenReady = true; volume = vm.playerVolume }
     }
 
     fun showOverlay() {

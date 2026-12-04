@@ -99,6 +99,7 @@ fun MoviePlayerScreen(vm: AppViewModel, state: Screen.MoviePlayer) {
             .apply {
                 setMediaItem(MediaItem.fromUri(vm.movieUrl(movie)), state.startMs)
                 playWhenReady = true
+                volume = vm.playerVolume
                 prepare()
             }
     }
