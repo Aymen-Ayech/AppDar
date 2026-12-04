@@ -55,9 +55,12 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoResume", false)
         set(v) = sp.edit().putBoolean("autoResume", v).apply()
 
-    /** Affichage des cartes : LIGHT, COMPACT ou LOGOS (ancien réglage « lightMode » repris). */
+    /**
+     * Affichage des cartes : LIGHT, COMPACT ou LOGOS. Léger par défaut : c'est le seul vraiment
+     * fluide sur les télés à 1 Go de mémoire (Telefunken : 68 % d'images en retard en Logos).
+     */
     var display: String
-        get() = sp.getString("display", null) ?: if (sp.getBoolean("lightMode", false)) "LIGHT" else "LOGOS"
+        get() = sp.getString("display", null) ?: "LIGHT"
         set(v) = sp.edit().putString("display", v).apply()
 
     /** Version de l'organisation des rangées déjà appliquée (1 = rangées DarTV). */
